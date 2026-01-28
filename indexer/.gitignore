@@ -1,0 +1,68 @@
+# ---------------------------
+# ENVIRONMENT CONFIG
+# ---------------------------
+.env
+*.env
+
+# ---------------------------
+# PYTHON
+# ---------------------------
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pdb
+*.so
+*.egg-info/
+*.pytest_cache/
+
+# ---------------------------
+# VIRTUAL ENV
+# ---------------------------
+venv/
+.env/
+.env.bak/
+
+# ---------------------------
+# INDEXER GENERATED DATA
+# ---------------------------
+consumers/indexer-service/data/metadata/
+consumers/indexer-service/data/samples/
+consumers/indexer-service/data/tmp/
+consumers/indexer-service/logs/
+
+# ---------------------------
+# SEARCH-SERVICE LOGS
+# ---------------------------
+buscador_server.log
+query_log.csv
+
+# ---------------------------
+# LARGE MODELS / PICKLES
+# ---------------------------
+*.pickle
+*.pkl
+*.pt
+*.bin
+*.model
+*.h5
+
+query_classifier.pickle
+
+# ---------------------------
+# NOTEBOOKS
+# ---------------------------
+.ipynb_checkpoints/
+*.ipynb
+
+# ---------------------------
+# OS / EDITOR FILES
+# ---------------------------
+.DS_Store
+Thumbs.db
+
+# ---------------------------
+# MISC
+# ---------------------------
+*.log
+*.pid

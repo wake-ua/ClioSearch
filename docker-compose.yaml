@@ -1,0 +1,51 @@
+services:
+
+  qdrant:
+    container_name: qdrant
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant-storage:/qdrant/storage
+    networks:
+      - heleade-search-network
+
+  indexer:
+    container_name: indexer
+    build:
+      context: ./indexer
+      dockerfile: Dockerfile
+    env_file:
+      - ./indexer/.env
+    depends_on:
+      - qdrant
+    networks:
+      - heleade-search-network
+    volumes:
+      - ./indexer/src:/app/src
+      - ./indexer/data:/app/data
+      - ./indexer/resources:/app/resources
+
+  search-api:
+    container_name: search-api
+    build:
+      context: ./search-api
+      dockerfile: Dockerfile
+    ports:
+      - "8002:8002"
+    env_file:
+      - ./search-api/.env
+    depends_on:
+      - qdrant
+    networks:
+      - heleade-search-network
+    volumes:
+      - ./search-api/src:/app/src
+
+volumes:
+  qdrant-storage:
+
+networks:
+  heleade-search-network:
+    name: heleade-search-network

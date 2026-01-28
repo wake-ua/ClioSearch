@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:15
+    container_name: airflow-postgres
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-postgres-data:/var/lib/postgresql/data
+    networks:
+      - heleade-search-network
+
+  airflow-webserver:
+    build: .
+    container_name: airflow-webserver
+    depends_on:
+      - postgres
+    env_file:
+      - .env
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ../indexer/app/src:/opt/indexer/src   # scripts a monitorizar del indexer
+    ports:
+      - "8085:8080"
+    command: webserver
+    networks:
+      - heleade-search-network
+
+  airflow-scheduler:
+    build: .
+    container_name: airflow-scheduler
+    depends_on:
+      - airflow-webserver
+    env_file:
+      - .env
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ../indexer/app/src:/opt/indexer/src
+    command: scheduler
+    networks:
+      - heleade-search-network
+
+volumes:
+  airflow-postgres-data:
+
+networks:
+  heleade-search-network:
+    name: heleade-search-network
