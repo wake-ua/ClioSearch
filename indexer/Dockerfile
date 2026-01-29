@@ -16,14 +16,20 @@ COPY requirements.txt /app/requirements.txt
 RUN python -m pip install --upgrade pip \
  && pip install -r /app/requirements.txt
 
-# Ensure runtime directories exist
-#RUN mkdir -p /app/data
-
 # Application code and resources
 COPY src/ /app/src
 COPY resources/ /app/resources
 
 ENV PYTHONPATH=/app/src
 
-# Run indexer and keep container alive
-CMD ["sh", "-c", "python -m dev.dev_complete_index && tail -f /dev/null"]
+# ------------------------------------------------------------
+# Run indexers sequentially, then keep container alive
+# ------------------------------------------------------------
+CMD ["sh", "-c", "\
+    echo '[INDEXER] Starting HELEADE indexer' && \
+    python /app/src/dev/dev_index_heleade.py && \
+    echo '[INDEXER] Starting vegDS indexer' && \
+    python /app/src/dev/dev_index_vegDS.py && \
+    echo '[INDEXER] Indexing finished, container alive' && \
+    tail -f /dev/null \
+"]

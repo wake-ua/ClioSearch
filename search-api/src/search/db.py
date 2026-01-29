@@ -293,6 +293,7 @@ class DbEngine:
                 payload = pt.get("payload", {}) or {}
                 items.append({
                     "id": payload.get("dataset_uid"),
+                    "data_space": payload.get("data_space"),
                     "identifier": payload.get("identifier"),
                     "asset_id": payload.get("asset_id"),
                     "participant": payload.get("participant"),

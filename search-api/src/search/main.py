@@ -70,6 +70,7 @@ def search_api(
     request: Request,
     q: Optional[str] = Query(None),
     participant: Optional[List[str]] = Query(None),
+    data_space: Optional[List[str]] = Query(None),
     title: Optional[str] = Query(None),
     issued_start: Optional[str] = Query(None),
     issued_end: Optional[str] = Query(None),
@@ -85,6 +86,7 @@ def search_api(
     if body:
         q = body.get("query") or body.get("q") or q
         participant = body.get("participant") or participant
+        data_space = body.get("data_space") or data_space
         title = body.get("title") or title
         issued_start = body.get("issued_start") or issued_start
         issued_end = body.get("issued_end") or issued_end
@@ -97,6 +99,8 @@ def search_api(
 
     if participant:
         filters["must"].append({"key": "participant", "match": {"any": participant}})
+    if data_space:
+        filters["must"].append({"key": "data_space", "match": {"any": data_space}})
     if title:
         filters["must"].append({"key": "title", "match": {"value": title}})
     if issued_start:

@@ -168,6 +168,7 @@ class SearchEngine:
             "identifier": meta_src.get("identifier"),
             "asset_id": meta_src.get("asset_id"),
             "participant": meta_src.get("participant"),
+            "data_space": meta_src.get("data_space"),
 
             # =========================
             # TEXTO PRINCIPAL

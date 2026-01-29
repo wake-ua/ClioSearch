@@ -27,6 +27,8 @@ from shared.config import (
 # ================================================================
 # AJUSTES Y CONSTANTES INTERNAS
 # ================================================================
+DATA_SPACE = "Heleade"
+
 DEBUG = True
 
 SOLO_UN_RECURSO = True
@@ -378,6 +380,7 @@ def main():
             "asset_id": meta.get("asset_id"),
             "participant": meta.get("participant"),
             "identifier": meta.get("identifier"),
+            "data_space": DATA_SPACE,
 
             # =========================
             # TEXTO PRINCIPAL
@@ -426,7 +429,10 @@ def main():
             "resource_paths": res_files,
         }
 
-        extras_desc[uid] = {"dataset_uid": uid}
+        extras_desc[uid] = {
+            "dataset_uid": uid, 
+            "data_space": DATA_SPACE,
+            }
 
     # ------------------------------------------------------------
     # Indexación en Qdrant
