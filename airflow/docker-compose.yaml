@@ -20,7 +20,7 @@ services:
       - .env
     volumes:
       - ./dags:/opt/airflow/dags
-      - ../indexer/app/src:/opt/indexer/src   # scripts a monitorizar del indexer
+      - ./logs:/opt/airflow/logs
     ports:
       - "8085:8080"
     command: webserver
@@ -36,7 +36,8 @@ services:
       - .env
     volumes:
       - ./dags:/opt/airflow/dags
-      - ../indexer/app/src:/opt/indexer/src
+      - ./logs:/opt/airflow/logs
+      - /var/run/docker.sock:/var/run/docker.sock 
     command: scheduler
     networks:
       - heleade-search-network
@@ -46,4 +47,4 @@ volumes:
 
 networks:
   heleade-search-network:
-    name: heleade-search-network
+    external: true

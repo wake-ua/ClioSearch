@@ -18,13 +18,10 @@ from sentence_transformers import SentenceTransformer
 # CONFIG — TODO VIENE DE config.py
 # ================================================================
 from shared.config import (
-    DATA_DIR,
-    SAMPLES_DIR,
     FC_QUERY_URL,
     QDRANT_URL,
     QDRANT_API_KEY,
     LIMIT,
-    MODEL_STATS_DIR,
 )
 
 # ================================================================

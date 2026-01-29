@@ -24,7 +24,6 @@ services:
       - heleade-search-network
     volumes:
       - ./indexer/src:/app/src
-      - ./indexer/data:/app/data
       - ./indexer/resources:/app/resources
 
   search-api:

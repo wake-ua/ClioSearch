@@ -1,10 +1,6 @@
 from datetime import datetime, timedelta
-
 from airflow import DAG
 from airflow.operators.bash import BashOperator
-from airflow.utils.log.logging_mixin import LoggingMixin
-
-logger = LoggingMixin().log
 
 DEFAULT_ARGS = {
     "owner": "airflow",
@@ -15,10 +11,10 @@ DEFAULT_ARGS = {
 }
 
 with DAG(
-    dag_id="incremental_index_hourly",
+    dag_id="incremental_index_hourly",  # ← Asegúrate de que sea DIFERENTE al otro DAG
     description="Ejecuta el indexado incremental cada hora",
     default_args=DEFAULT_ARGS,
-    start_date=datetime(2024, 1, 1),
+    start_date=datetime(2026, 1, 1),
     schedule_interval="@hourly",
     catchup=False,
     max_active_runs=1,
@@ -34,7 +30,14 @@ with DAG(
         task_id="run_incremental_index",
         bash_command="""
         set -e
-        python /opt/indexer/src/incremental/incremental_index.py
+        echo "Ejecutando script en contenedor indexer..."
+        docker exec indexer python /app/src/incremental/incremental_index.py
+        EXIT_CODE=$?
+        if [ $EXIT_CODE -ne 0 ]; then
+            echo "Error: Script failed with exit code $EXIT_CODE"
+            exit $EXIT_CODE
+        fi
+        echo "Script completado exitosamente"
         """,
     )
 

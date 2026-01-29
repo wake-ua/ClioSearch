@@ -17,7 +17,7 @@ RUN python -m pip install --upgrade pip \
  && pip install -r /app/requirements.txt
 
 # Ensure runtime directories exist
-RUN mkdir -p /app/data
+#RUN mkdir -p /app/data
 
 # Application code and resources
 COPY src/ /app/src

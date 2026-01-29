@@ -20,10 +20,11 @@ It is recommended to create a dedicated virtual environment to avoid conflicts w
 ```{bash}
 pip install -r requirements.txt
 ```
-The service requires an active **Qdrant** database. Before performing any search, the following steps must be completed:
+The service requires an active **Qdrant** database. Before performing any search, the **indexer service must have been executed successfully**. The script (e.g. `indexer/src/dev/dev_complete_index.py`), which is automatically executed when the indexer starts, is responsible for:
 
-1. Create the required collections for storing the indexed data (handled in the Qdrant repository).
-2. Index the data using the indexing script (e.g. `index_limpio.py`).
+1. Creating the required collections in **Qdrant** (if they do not already exist).
+2. Indexing the available data.
+
 
 ## 🧩 Execution Examples
 
