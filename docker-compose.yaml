@@ -1,5 +1,16 @@
 services:
 
+  front:
+    container_name: front
+    build:
+      context: ./front-clio
+      dockerfile: Dockerfile
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+    networks:
+      - heleade-search-network
+
   qdrant:
     container_name: qdrant
     image: qdrant/qdrant:latest
