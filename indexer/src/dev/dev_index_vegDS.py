@@ -20,6 +20,7 @@ from sentence_transformers import SentenceTransformer
 VEGDS_CATALOG_URL = "https://api.vegds.celtiberian.es/catalogs"
 DATA_SPACE = "VegDS"
 PARTICIPANT_ID = "vegds"
+EXPECTED_ORIGIN = "VegDS"
 
 QDRANT_URL = "http://qdrant:6333"
 QDRANT_API_KEY = None
@@ -266,6 +267,12 @@ def main():
     # Consulta catálogo
     # ------------------------------------------------------------
     raw_items = fetch_catalog()
+
+    raw_items = [
+        it for it in raw_items
+        if it.get("origin") == EXPECTED_ORIGIN
+    ]
+
     total_items_query = len(raw_items)
 
     items = [vegds_to_dcat(it) for it in raw_items]
