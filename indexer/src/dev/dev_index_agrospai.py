@@ -341,6 +341,11 @@ def main():
         meta = build_meta_from_item(item)
         uid = meta["identifier"]
 
+        meta_with_uid = {
+            **meta,
+            "dataset_uid": uid,
+        }
+
         title = clip_for_model(
             normalizar_texto(extraer_texto_multilingue(meta.get("title")))
         )
@@ -355,12 +360,10 @@ def main():
         titulos.append(title)
         descripciones.append(desc)
 
-        extras_titles[uid] = meta
-        extras_desc[uid] = {
-            "dataset_uid": uid,
-            "data_space": meta.get("data_space"),
-        }
-
+        # MISMO METADATO EN TODAS LAS COLECCIONES
+        extras_titles[uid] = meta_with_uid
+        extras_desc[uid]   = meta_with_uid
+        
     # ------------------------------------------------------------
     # Indexación en Qdrant
     # ------------------------------------------------------------
