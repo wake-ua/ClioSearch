@@ -157,9 +157,29 @@ class SearchEngine:
         pl_cab = p_cab.get(it["id_cab"]) if it["id_cab"] else {}
         pl_con = p_con.get(it["id_con"]) if it["id_con"] else {}
 
+        # Fuente principal de metadatos del dataset
         meta_src = pl_tit or pl_des or {}
 
+        # ------------------------------------------------------------------
+        # TEXTO PRINCIPAL (fallback progresivo y robusto)
+        # ------------------------------------------------------------------
+        title = (
+            pl_tit.get("text")
+            or meta_src.get("title")
+            or ""
+        )
+
+        description = (
+            pl_des.get("text")
+            or meta_src.get("description")
+            or ""
+        )
+
+        # ------------------------------------------------------------------
         # HACK -> Metadatos para la WEB:
+        # El título NO puede depender solo del embedding de "titulos".
+        # Algunos espacios (ej. AgrospAI) no garantizan embedding de título.
+        # ------------------------------------------------------------------
         return {
             # =========================
             # IDENTIDAD
@@ -173,8 +193,8 @@ class SearchEngine:
             # =========================
             # TEXTO PRINCIPAL
             # =========================
-            "title": pl_tit.get("text", ""),
-            "description": pl_des.get("text", ""),
+            "title": title,
+            "description": description,
 
             # =========================
             # CLASIFICACIÓN
@@ -215,7 +235,7 @@ class SearchEngine:
             "resource_paths": meta_src.get("resource_paths", []),
 
             # =========================
-            # SCORING (para pruebas actualmente)
+            # SCORING (debug)
             # =========================
             "score": score,
             "sim_title": sim_tit,
@@ -223,6 +243,7 @@ class SearchEngine:
             "sim_header": it["sim_header"],
             "sim_rows": it["sim_rows"],
         }
+
 
 
     # ========================================================================================================================== #
