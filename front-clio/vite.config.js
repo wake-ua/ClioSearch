@@ -24,8 +24,8 @@ export default defineConfig({
       target: "http://localhost:8002",
       changeOrigin: true,
       secure: false,
+      rewrite: (path) => path.replace(/^\/api/, "")
     },
   },
-},
-
+}
 })

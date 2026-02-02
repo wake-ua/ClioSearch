@@ -1,11 +1,12 @@
 <script setup>
 import { RouterLink, RouterView } from 'vue-router'
+import { Search, LibraryBig } from 'lucide-vue-next'
 </script>
 <template>
-  <header class="bg-slate-800">
-    <nav class="flex text-white space-x-4 text-sm font-medium items-center">
-      <RouterLink to="/">Search</RouterLink>
-      <RouterLink to="/about">Portals</RouterLink>
+  <header class="bg-slate-800 flex justify-center">
+    <nav class="flex text-white space-x-4 text-sm font-medium items-center ">
+      <RouterLink to="/" class="flex flex-inline" active-class="underline"> <Search class="w-4 h-4 mr-2" />Search</RouterLink>
+      <RouterLink to="/about" class="flex flex-inline" active-class="underline"> <LibraryBig class="w-4 h-4 mr-2" />Portals</RouterLink>
     </nav>
   </header>
   
