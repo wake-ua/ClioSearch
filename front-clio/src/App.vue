@@ -6,7 +6,7 @@ import { Search, LibraryBig } from 'lucide-vue-next'
   <header class="bg-slate-800 flex justify-center">
     <nav class="flex text-white space-x-4 text-sm font-medium items-center ">
       <RouterLink to="/" class="flex flex-inline" active-class="underline"> <Search class="w-4 h-4 mr-2" />Search</RouterLink>
-      <RouterLink to="/about" class="flex flex-inline" active-class="underline"> <LibraryBig class="w-4 h-4 mr-2" />Portals</RouterLink>
+      <RouterLink to="/data-spaces" class="flex flex-inline" active-class="underline"> <LibraryBig class="w-4 h-4 mr-2" />Portals</RouterLink>
     </nav>
   </header>
   

@@ -1,12 +1,25 @@
 services:
+  npm:
+      image: jc21/nginx-proxy-manager:latest
+      container_name: nginx-proxy-manager
+      restart: unless-stopped
+      ports:
+        - "80:80"
+        - "443:443"
+        - "81:81"   # panel admin
+      volumes:
+        - npm_data:/data
+        - npm_letsencrypt:/etc/letsencrypt
+      networks:
+        - heleade-search-network
 
   front:
     container_name: front
     build:
       context: ./front-clio
       dockerfile: Dockerfile
-    ports:
-      - "8080:80"
+    expose:
+      - "80"
     restart: unless-stopped
     networks:
       - heleade-search-network
@@ -55,6 +68,8 @@ services:
 
 volumes:
   qdrant-storage:
+  npm_data:
+  npm_letsencrypt:
 
 networks:
   heleade-search-network:
