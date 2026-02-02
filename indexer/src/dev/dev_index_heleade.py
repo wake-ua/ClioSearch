@@ -28,6 +28,7 @@ from shared.config import (
 # AJUSTES Y CONSTANTES INTERNAS
 # ================================================================
 DATA_SPACE = "Heleade"
+HELEADE_PORTAL_BASE = "https://dataspace.heleade.iuii.ua.es"
 
 DEBUG = True
 
@@ -351,6 +352,8 @@ def main():
 
         meta = build_meta_from_item(item)
         uid = meta["identifier"]
+        asset_id = meta.get("asset_id")
+        participant = meta.get("participant")
 
         title = clip_for_model(
             normalizar_texto(extraer_texto_multilingue(meta.get("title")))
@@ -366,11 +369,11 @@ def main():
         titulos.append(title)
         descripciones.append(desc)
 
-        recursos = item.get("dcat:distribution") or []
-        res_files = [
-            r.get("path") for r in recursos
-            if isinstance(r, dict) and r.get("path")
-        ]
+        # Generamos URL a partir del id + ? + provider
+        resource_paths = (
+            f"{HELEADE_PORTAL_BASE}/catalog/{asset_id}"
+            f"?provider={participant}"
+        )
 
         extras_titles[uid] = {
             # =========================
@@ -424,9 +427,9 @@ def main():
             ),
 
             # =========================
-            # RECURSOS
+            # RECURSOS (url para CLIO)
             # =========================
-            "resource_paths": res_files,
+            "resource_paths": resource_paths,
         }
 
         extras_desc[uid] = {
