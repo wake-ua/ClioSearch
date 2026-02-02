@@ -29,7 +29,7 @@ import Loading from '@/components/Loading.vue';
             </div>
             <!-- Title -->
             <h1 class="text-4xl md:text-6xl font-bold text-white tracking-tight">
-              CLIO
+              <img src="@assets/clio.svg">
             </h1>
             <h2 class="text-2xl md:text-3xl font-semibold text-white tracking-tight">
               Your Gateway to the data space universe
