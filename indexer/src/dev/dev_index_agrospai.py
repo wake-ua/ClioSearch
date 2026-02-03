@@ -18,6 +18,8 @@ from sentence_transformers import SentenceTransformer
 # CONFIG — AgrospAI
 # ================================================================
 AQUARIUS_URL = "https://aquarius.pontus-x.eu/api/aquarius/assets/query"
+AGROSPAI_PORTAL_BASE = "https://portal.agrospai.udl.cat/asset"
+
 DATA_SPACE = "AgrospAI"
 PARTICIPANT_ID = "agrospai"
 
@@ -339,11 +341,15 @@ def main():
         total_datasets += 1
 
         meta = build_meta_from_item(item)
+        asset_id = meta.get("asset_id")
+        resource_paths = f"{AGROSPAI_PORTAL_BASE}/{asset_id}"
+
         uid = meta["identifier"]
 
         meta_with_uid = {
             **meta,
             "dataset_uid": uid,
+            "resource_paths": resource_paths,
         }
 
         title = clip_for_model(

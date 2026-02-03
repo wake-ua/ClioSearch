@@ -18,6 +18,8 @@ from sentence_transformers import SentenceTransformer
 # CONFIG — (luego a config.py)
 # ================================================================
 VEGDS_CATALOG_URL = "https://api.vegds.celtiberian.es/catalogs"
+VEGDS_PORTAL_BASE = "https://vegds.celtiberian.es/marketplace"
+
 DATA_SPACE = "VegDS"
 PARTICIPANT_ID = "vegds"
 EXPECTED_ORIGIN = "VegDS"
@@ -313,11 +315,10 @@ def main():
         titulos.append(title)
         descripciones.append(desc)
 
-        recursos = item.get("dcat:distribution") or []
-        res_files = [
-            r.get("path") for r in recursos
-            if isinstance(r, dict) and r.get("path")
-        ]
+        asset_id = meta.get("asset_id")
+
+        resource_paths = f"{VEGDS_PORTAL_BASE}/{asset_id}"
+
 
         extras_titles[uid] = {
             # =========================
@@ -369,7 +370,7 @@ def main():
             # =========================
             # RECURSOS
             # =========================
-            "resource_paths": res_files,
+            "resource_paths": resource_paths,
         }
 
         extras_desc[uid] = {
