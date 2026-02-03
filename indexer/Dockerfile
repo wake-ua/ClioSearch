@@ -32,6 +32,9 @@ CMD ["sh", "-c", "\
     python /app/src/dev/dev_index_vegDS.py && \
     echo '[INDEXER] Starting AgrospAI indexer' && \
     python /app/src/dev/dev_index_agrospai.py && \
+    echo '[INDEXER] Starting datos.gob.es indexer' && \
+    python /app/src/dev/dev_index_datosgob.py && \
     echo '[INDEXER] Indexing finished, container alive' && \
     tail -f /dev/null \
 "]
+

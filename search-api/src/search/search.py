@@ -230,8 +230,6 @@ class SearchEngine:
             # =========================
             # RECURSOS
             # =========================
-            "resource_path": it["resource_path"],
-            "resource_fileName": it["resource_fileName"],
             "resource_paths": meta_src.get("resource_paths", []),
 
             # =========================

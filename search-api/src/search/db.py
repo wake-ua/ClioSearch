@@ -310,8 +310,6 @@ class DbEngine:
                     "spatial": payload.get("spatial"),
                     "access_rights": payload.get("access_rights"),
                     "sample_asset_id": payload.get("sample_asset_id"),
-                    "resource_path": payload.get("resource_path"),
-                    "resource_fileName": payload.get("resource_fileName"),
                     "resource_paths": payload.get("resource_paths", []),
                 })
 
