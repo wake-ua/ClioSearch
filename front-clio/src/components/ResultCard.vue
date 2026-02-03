@@ -43,7 +43,7 @@
                     class="text-xs text-slate-500 bg-slate-50 px-2 py-0.5 rounded">{{ tag }}</span>
             </div>
             <div class="flex items-center gap-3 pt-4 border-t border-slate-100 mt-auto"><button
-                    v-on:click="openUrl(result.resource_paths[0])"
+                    v-on:click="openUrl(result.resource_paths)"
                     class="inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground h-8 rounded-md px-3 text-xs flex-1 group-hover:border-blue-300 group-hover:text-blue-600 hover:cursor-pointer">View
                     Dataset
                     <SquareArrowOutUpRight class="w-4 h-4 ml-2" />
