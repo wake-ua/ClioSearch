@@ -1,7 +1,6 @@
 <script setup>
 import { Sparkles, Search } from 'lucide-vue-next';
 import { ref } from 'vue';
-import { RouterLink } from 'vue-router';
 import ResultCard from '@/components/ResultCard.vue';
 import Loading from '@/components/Loading.vue';
 </script>
@@ -25,7 +24,7 @@ import Loading from '@/components/Loading.vue';
             <div
               class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 backdrop-blur-sm border border-white/10">
               <Sparkles class="w-4 h-4 text-blue-400" />
-              <span class="text-sm text-slate-300">Search across 50+ data spaces</span>
+              <span class="text-sm text-slate-300">Search across data spaces</span>
             </div>
             <!-- Title -->
             <h1 class="text-4xl md:text-6xl font-bold text-white tracking-tight">
@@ -37,8 +36,8 @@ import Loading from '@/components/Loading.vue';
 
             <!-- Subtitle -->
             <p class="text-lg md:text-xl text-slate-400 max-w-2xl leading-relaxed">
-              One search. Thousands of datasets. Access government, research, and public data from data spaces
-              worldwide.
+              One place for dataset discovery across multiple data spaces. Find, explore, and access datasets from
+              various sources with ease.
             </p>
 
             <!-- Search -->

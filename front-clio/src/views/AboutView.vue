@@ -14,8 +14,7 @@
                   <path d="M2 12h20"></path>
                 </svg><span class="text-sm text-slate-600">Federated Data Network</span></div>
               <h1 class="text-4xl md:text-5xl font-bold text-slate-900 mb-4">Data space directory</h1>
-              <p class="text-lg text-slate-600 max-w-2xl mx-auto">Explore our federation of data spaces from
-                around the world, providing access to over thousands of datasets.</p>
+              <p class="text-lg text-slate-600 max-w-2xl mx-auto">Explore our federation of data space catalogues and access thounsands of datasets across various domains.</p>
             </div>
           </div>
         </div>
