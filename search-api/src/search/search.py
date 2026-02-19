@@ -18,12 +18,7 @@ from search.db import QdrantAccessException
 
 # ==============================================================================================================================
 RESPUESTA_ADICIONAL = (
-    "<p>Addicionalmente existen otras fuentes que pueden ser de utilidad:</p><br>"
-    "<p><a class='font-semibold underline' href='https://datos.gob.es/' target='_blank'>Datos Abiertos del Gobierno de España</a>: Plataforma con múltiples datasets públicos de diferentes ámbitos en España.<p><br>"
-    "<p><a class='font-semibold underline' href='https://opendata.aragon.es/' target='_blank'>Open Data Aragón</a>: Datos abiertos de la comunidad autónoma de Aragón.<p><br>"
-    "<p><a class='font-semibold underline' href='https://datos.madrid.es/' target='_blank'>Datos Abiertos del Ayuntamiento de Madrid</a>: Datos abiertos de la comunidad autónoma de Madrid.<p><br>"
-    "<p><a class='font-semibold underline' href='https://opendata.jcyl.es/' target='_blank'>Datos Abiertos de Castilla y León</a>: Datos públicos de Castilla y León en diferentes ámbitos.<p><br>"
-    "<p><a class='font-semibold underline' href='https://opendata.bcn.cat/' target='_blank'>Ajuntament de Barcelona Open Data</a>: Datos abiertos de la provincia Barcelona.<p><br>\n"
+    ""
 )
 RESPUESTA_NO_RESULTADOS = "<p> Lamentablemente no disponemos de esos datos</p>"
 # ==============================================================================================================================
