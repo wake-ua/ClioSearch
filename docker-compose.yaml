@@ -1,17 +1,17 @@
 services:
   npm:
-      image: jc21/nginx-proxy-manager:latest
-      container_name: nginx-proxy-manager
-      restart: unless-stopped
-      ports:
-        - "80:80"
-        - "443:443"
-        - "81:81"   # panel admin
-      volumes:
-        - npm_data:/data
-        - npm_letsencrypt:/etc/letsencrypt
-      networks:
-        - heleade-search-network
+    image: jc21/nginx-proxy-manager:${NPM_IMAGE_TAG:-2.11.3}
+    container_name: nginx-proxy-manager
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "81:81"   # admin panel
+    volumes:
+      - npm_data:/data
+      - npm_letsencrypt:/etc/letsencrypt
+    networks:
+      - heleade-search-network
 
   front:
     container_name: front
@@ -20,13 +20,21 @@ services:
       dockerfile: Dockerfile
     expose:
       - "80"
+    ports:
+      - "3000:80"
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     networks:
       - heleade-search-network
 
   qdrant:
     container_name: qdrant
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:${QDRANT_IMAGE_TAG:-v1.7.4}
     restart: unless-stopped
     ports:
       - "6333:6333"
@@ -55,21 +63,35 @@ services:
     build:
       context: ./search-api
       dockerfile: Dockerfile
+      args:
+        SEMANTIC_MODEL_NAME: ${SEMANTIC_MODEL_NAME:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
     ports:
       - "8002:8002"
+    restart: unless-stopped
     env_file:
       - ./search-api/.env
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      HF_TOKEN: ${HF_TOKEN:-}
     depends_on:
       - qdrant
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/docs', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
     networks:
       - heleade-search-network
     volumes:
       - ./search-api/src:/app/src
+      - hf-cache:/root/.cache/huggingface
 
 volumes:
   qdrant-storage:
   npm_data:
   npm_letsencrypt:
+  hf-cache:
 
 networks:
   heleade-search-network:

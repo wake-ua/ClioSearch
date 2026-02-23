@@ -3,6 +3,7 @@ import json
 import os
 import pandas as pd
 import torch
+from concurrent.futures import ThreadPoolExecutor
 from collections import defaultdict
 from dateutil.parser import parse
 from sentence_transformers import SentenceTransformer
@@ -18,7 +19,8 @@ os.environ["TOKENIZERS_PARALLELISM"] = "true"  # Activar paralelismo
 
 class SemanticEngine:
     def __init__(self, model_name, db, generative, logger):
-        print('Created Semantic Engine')
+        self.logger = logger
+        self.logger.info("Created Semantic Engine")
 
         # Seleccionar GPU o CPU y cargar modelo de SentenceTransformer
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -29,7 +31,6 @@ class SemanticEngine:
         # Vincular otros componentes del buscador
         self.db = db
         self.generative = generative
-        self.logger = logger
 
         # Recuperar colecciónes de la DB
         self.col_titulo = db.get_collection("titulos")
@@ -86,15 +87,23 @@ class SemanticEngine:
 
     # -----------------------------------------------------------------------------------------------------------
     def _filter_results_by_allowed_ds(self, results, allowed_ds):
-        for key in ("descripciones", "cabeceras", "contenido"):
-            sims = results.get(key)
-            if not sims:
+        for key in ("descripciones", "cabeceras", "contenidos"):
+            data = results.get(key)
+            if not data:
                 continue
-            p = self.db.get_payloads_bulk(key, sims["ids"])
+            triples = [
+                (id_, sim, payload)
+                for id_, sim, payload in zip(
+                    data.get("ids", []),
+                    data.get("similarities", []),
+                    data.get("payloads", []),
+                )
+                if (payload or {}).get("dataset_uid") in allowed_ds
+            ]
             results[key] = {
-                _id: sim
-                for _id, sim in sims.items()
-                if (p.get(_id) or {}).get("dataset_uid") in allowed_ds
+                "ids": [t[0] for t in triples],
+                "similarities": [t[1] for t in triples],
+                "payloads": [t[2] for t in triples],
             }
 
     # -----------------------------------------------------------------------------------------------------------
@@ -102,33 +111,40 @@ class SemanticEngine:
         emb = self.embed(query)
         collections = self.db.get_all_collections()
         results = {}
-        allowed_ds = None
+        allowed_ds = set()
 
-        for name, collection in collections.items():
+        def run_query(name, collection):
             use_filters = filters if name == "titulos" and filters else None
-
-            data = collection.query(
+            return name, collection.query(
                 query_embeddings=[emb],
                 n_results=k,
                 filters=use_filters,
-                with_payload=True
+                with_payload=True,
             )
 
-            ids = data["ids"]
-            dists = data["distances"]
-            payloads = data["payloads"]
+        with ThreadPoolExecutor(max_workers=len(collections)) as executor:
+            futures = [
+                executor.submit(run_query, name, collection)
+                for name, collection in collections.items()
+            ]
 
-            similarities = [1.0 - d for d in dists] if dists else []
+            for future in futures:
+                name, data = future.result()
+                ids = data["ids"]
+                dists = data["distances"]
+                payloads = data["payloads"]
 
-            results[name] = {
-                "ids": ids,
-                "similarities": similarities,
-                "payloads": payloads,
-            }
+                similarities = [1.0 - d for d in dists] if dists else []
 
-            if name == "titulos" and filters:
-                allowed_ds = {(payloads[i] or {}).get("dataset_uid") for i in range(len(ids))}
-                allowed_ds.discard(None)
+                results[name] = {
+                    "ids": ids,
+                    "similarities": similarities,
+                    "payloads": payloads,
+                }
+
+                if name == "titulos" and filters:
+                    allowed_ds = {(payloads[i] or {}).get("dataset_uid") for i in range(len(ids))}
+                    allowed_ds.discard(None)
 
         if allowed_ds:
             self._filter_results_by_allowed_ds(results, allowed_ds)
@@ -144,10 +160,10 @@ class SemanticEngine:
     # CLUSTERING (NO DEFINITIVO)
     def group_by_similar_titles(self, items, eps=0.20, min_samples=2):
         if not items:
-            print("[CLUSTER] Lista vacía.")
+            self.logger.debug("[CLUSTER] empty_items")
             return []
 
-        print(f"[CLUSTER] Iniciando agrupación de {len(items)} elementos")
+        self.logger.debug("[CLUSTER] grouping_size=%s", len(items))
 
         titulos = [normalizar_texto(item["title"]) for item in items]
 
@@ -159,8 +175,12 @@ class SemanticEngine:
         n_clusters = len(set(labels)) - (1 if -1 in labels else 0)
         n_outliers = list(labels).count(-1)
 
-        print(f"[CLUSTER] Etiquetas: {labels}")
-        print(f"[CLUSTER] Clusters: {n_clusters}, Outliers: {n_outliers}")
+        self.logger.debug("[CLUSTER] labels=%s", labels)
+        self.logger.debug(
+            "[CLUSTER] clusters=%s outliers=%s",
+            n_clusters,
+            n_outliers,
+        )
 
         grupos = defaultdict(list)
         for label, item in zip(labels, items):
@@ -173,8 +193,12 @@ class SemanticEngine:
             # título representativo
             titulo_representativo = titulos_grupo[0]
 
-            print(f"[CLUSTER] Grupo {label} ({len(grupo)} elementos)")
-            print(f"[CLUSTER] Título representativo: '{titulo_representativo}'")
+            self.logger.debug(
+                "[CLUSTER] group=%s size=%s representative_title=%s",
+                label,
+                len(grupo),
+                titulo_representativo,
+            )
 
             fechas = []
             geos = []
@@ -206,13 +230,21 @@ class SemanticEngine:
                         if end:
                             fechas.append(parse(traducir_fecha_es(end)))
                     except Exception as e:
-                        print(f"[WARNING] Error parseando fechas: {start}, {end} → {e}")
-                        self.logger.exception(f"[WARNING] Error parseando fechas: {start}, {end} → {e}")
+                        self.logger.exception(
+                            "[CLUSTER] error_parsing_dates start=%s end=%s err=%s",
+                            start,
+                            end,
+                            e,
+                        )
 
                 fecha_min = min(fechas).strftime("%Y-%m-%d") if fechas else None
                 fecha_max = max(fechas).strftime("%Y-%m-%d") if fechas else None
 
-            print(f"[CLUSTER] Meta Temp: [{fecha_min} -> {fecha_max}]")
+            self.logger.debug(
+                "[CLUSTER] temporal_range=[%s -> %s]",
+                fecha_min,
+                fecha_max,
+            )
 
             if len(geos) > 0:
                 comun_set = set()
@@ -231,7 +263,7 @@ class SemanticEngine:
                         prov_set.update(matches["provincia"].unique())
                         muni_set.update(matches["municipio"].unique())
                     else:
-                        print(f"[GEO] No encontrado '{geo_str}' en jerarquía")
+                        self.logger.debug("[GEO] not_found_in_hierarchy=%s", geo_str)
 
                 geo_final = (
                     list(comun_set)[0].title() if len(comun_set) == 1 else
@@ -240,13 +272,13 @@ class SemanticEngine:
                     "España"
                 )
 
-                print(f"[CLUSTER] Meta Geo: [{geo_final}]")
+                self.logger.debug("[CLUSTER] geo=%s", geo_final)
 
             agrupado.append({
                 "representative_title": titulo_representativo,
                 "items": grupo
             })
 
-            print("------------------------")
+            self.logger.debug("[CLUSTER] group_end")
 
         return agrupado

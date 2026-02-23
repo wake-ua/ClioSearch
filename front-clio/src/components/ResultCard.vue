@@ -1,83 +1,125 @@
 <template>
-    <div
-        class="group bg-white rounded-2xl border border-slate-200 p-6 hover:border-slate-300 hover:shadow-lg transition-all duration-300">
-        <div class="flex flex-col h-full">
-            <div class="flex items-start justify-between gap-4 mb-4">
-                <div class="flex-1 min-w-0">
-                    <div v-if="result.data_space" class="flex items-center gap-2 mb-2 " @click="openUrl(catalogs_urls[result.data_space])">
-                        <span
-                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-xs font-medium text-slate-600 hover:bg-blue-600 hover:text-white hover:cursor-pointer">
-                            <Database class="w-3 h-3" />
-                            {{ result.data_space }}
-                        </span>
-                    </div>
-                    <h3 v-if="result.title"
-                        @click="openUrl(result.resource_paths[0])"
-                        class="text-lg font-semibold text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-2 hover:underline hover:cursor-pointer">
-                        {{ result.title }}
-                    </h3>
-                </div>
-            </div>
-            <p class="text-slate-600 text-sm leading-relaxed mb-4 line-clamp-3 grow"> {{ result.description }}</p>
-            <div class="flex flex-wrap gap-x-4 gap-y-2 text-sm text-slate-500 mb-4">
-                <div class="flex items-center gap-1.5">
-                    <Building2 class="w-4 h-4" />
-                    <span class="truncate max-w-37.5"> {{ result.participant }}</span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                    <Calendar class="w-4 h-4" />
-                    <span>{{ formatDate(result.modified) }}</span>
-                </div>
-            </div>
-            <div v-if="result.content_type" class="flex flex-wrap gap-2 mb-4">
-                <div
-                    class="inline-flex items-center rounded-md border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-xs font-medium bg-emerald-50 text-emerald-700 border-emerald-200">
-                    <FileSpreadsheet class="w-3 h-3 mr-1.5" />
-                    {{ result.content_type }}
-                </div>
-
-
-            </div>
-            <div class="flex flex-wrap gap-1.5 mb-4">
-                <span v-for="tag in result.keywords" :key="tag"
-                    class="text-xs text-slate-500 bg-slate-50 px-2 py-0.5 rounded">{{ tag }}</span>
-            </div>
-            <div class="flex items-center gap-3 pt-4 border-t border-slate-100 mt-auto"><button
-                    v-on:click="openUrl(result.resource_paths)"
-                    class="inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground h-8 rounded-md px-3 text-xs flex-1 group-hover:border-blue-300 group-hover:text-blue-600 hover:cursor-pointer">View
-                    Dataset
-                    <SquareArrowOutUpRight class="w-4 h-4 ml-2" />
-                </button>
-            </div>
-        </div>
+  <article class="group rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-slate-300 hover:shadow-md">
+    <div class="mb-2 flex items-center gap-2">
+      <button
+        v-if="result.data_space && catalogsUrls[result.data_space]"
+        type="button"
+        class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200"
+        @click="openUrl(catalogsUrls[result.data_space])"
+      >
+        <Database class="h-3 w-3" />
+        {{ result.data_space }}
+      </button>
+      <span
+        v-else-if="result.data_space"
+        class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600"
+      >
+        <Database class="h-3 w-3" />
+        {{ result.data_space }}
+      </span>
     </div>
+
+    <h3
+      v-if="result.title"
+      class="cursor-pointer text-lg font-semibold text-slate-900 transition-colors hover:text-blue-700"
+      @click="openResultUrl(result)"
+    >
+      {{ result.title }}
+    </h3>
+
+    <p class="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-600">
+      <span v-if="result.description">{{ result.description }}</span>
+      <span v-else>No description available.</span>
+    </p>
+
+    <div class="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm text-slate-500">
+      <div v-if="result.participant" class="inline-flex items-center gap-1.5">
+        <Building2 class="h-4 w-4" />
+        <span class="max-w-44 truncate">{{ result.participant }}</span>
+      </div>
+      <div v-if="result.modified" class="inline-flex items-center gap-1.5">
+        <Calendar class="h-4 w-4" />
+        <span>{{ formatDate(result.modified) }}</span>
+      </div>
+    </div>
+
+    <div v-if="result.content_type || keywordsToShow.length > 0" class="mt-4 flex flex-wrap gap-2">
+      <span
+        v-if="result.content_type"
+        class="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700"
+      >
+        <FileSpreadsheet class="mr-1.5 h-3 w-3" />
+        {{ result.content_type }}
+      </span>
+      <span
+        v-for="tag in keywordsToShow"
+        :key="tag"
+        class="rounded bg-slate-50 px-2 py-0.5 text-xs text-slate-500"
+      >
+        {{ tag }}
+      </span>
+    </div>
+
+    <div class="mt-4 flex items-center gap-2 border-t border-slate-100 pt-4">
+      <button
+        type="button"
+        class="inline-flex h-8 flex-1 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
+        @click="openResultUrl(result)"
+      >
+        View dataset
+        <SquareArrowOutUpRight class="h-4 w-4" />
+      </button>
+      <button
+        v-if="result.data_space && catalogsUrls[result.data_space]"
+        type="button"
+        class="inline-flex h-8 items-center justify-center rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+        @click="openUrl(catalogsUrls[result.data_space])"
+      >
+        Source
+      </button>
+    </div>
+  </article>
 </template>
 
 <script setup>
+import { computed, defineProps } from "vue";
+import { Building2, Calendar, Database, FileSpreadsheet, SquareArrowOutUpRight } from "lucide-vue-next";
 
-const catalogs_urls = {
-  "Heleade": "https://dataspace.heleade.iuii.ua.es/",
-  "VegDS": "https://vegds.celtiberian.es/",
-  "AgrospAI": "https://portal.agrospai.udl.cat/"
+const catalogsUrls = {
+  Heleade: "https://dataspace.heleade.iuii.ua.es/",
+  VegDS: "https://vegds.celtiberian.es/",
+  AgrospAI: "https://portal.agrospai.udl.cat/",
 };
 
+const props = defineProps({
+  result: {
+    type: Object,
+    required: true,
+  },
+});
 
-import { defineProps } from 'vue';
-import { Database, Building2, Calendar, FileSpreadsheet, SquareArrowOutUpRight } from 'lucide-vue-next';
-defineProps({
-    result: {
-        type: Object,
-        required: true
-    }
-})
-
-// format date function (if needed) 2025-05-21T07:40:07.000Z -> 21 May 2025
 const formatDate = (dateString) => {
-    const options = { year: 'numeric', month: 'short', day: 'numeric' };
-    return new Date(dateString).toLocaleDateString(undefined, options);
+  const options = { year: "numeric", month: "short", day: "numeric" };
+  return new Date(dateString).toLocaleDateString(undefined, options);
 };
+
+const getResourceUrl = (result) => {
+  const resource = result?.resource_paths;
+  if (typeof resource === "string") return resource;
+  if (Array.isArray(resource) && resource.length > 0) return resource[0];
+  return "";
+};
+
+const openResultUrl = (result) => {
+  const url = getResourceUrl(result);
+  if (!url) return;
+  openUrl(url);
+};
+
+const keywordsToShow = computed(() => (props.result?.keywords || []).slice(0, 4));
 
 const openUrl = (url) => {
-    window.open(url, '_blank');
+  if (!url) return;
+  window.open(url, "_blank");
 };
 </script>

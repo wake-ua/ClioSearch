@@ -66,7 +66,15 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 # =====================================================================
 
 # Modelo generativo (ej. gpt-4.1-nano)
-GENERATIVE_MODEL_NAME = os.getenv("GENERATIVE_MODEL_NAME", "gpt-4.1-nano")
+GENERATIVE_MODEL_NAME = os.getenv("GENERATIVE_MODEL_NAME", "gpt-5-nano")
+# Modelo de respaldo para fallback rápido
+GENERATIVE_FALLBACK_MODEL_NAME = os.getenv("GENERATIVE_FALLBACK_MODEL_NAME", "gpt-5-nano")
+# Esfuerzo de razonamiento para extracción de keywords: minimal|low|medium|high
+GENERATIVE_REASONING_EFFORT = os.getenv("GENERATIVE_REASONING_EFFORT", "low")
+# Timeout de peticiones generativas (segundos)
+GENERATIVE_TIMEOUT_SECONDS = float(os.getenv("GENERATIVE_TIMEOUT_SECONDS", "8"))
+# TTL caché de respuestas generativas (segundos)
+GENERATIVE_CACHE_TTL_SECONDS = int(os.getenv("GENERATIVE_CACHE_TTL_SECONDS", "300"))
 
 # Generación adicional cuando hay resultados
 FLAG_ADICIONAL_GENERATIVO = getenv_bool("FLAG_ADICIONAL_GENERATIVO", default=False)
@@ -107,6 +115,18 @@ SCORES_PESOS = {
 # Umbrales de similitud
 UMBRAL_SIMILITUD = float(os.getenv("UMBRAL_SIMILITUD", 0.3))
 UMBRAL_SIMILITUD_GENERATIVO = float(os.getenv("UMBRAL_SIMILITUD_GENERATIVO", 0.3))
+# Corte final de score tras ranking (0 desactiva)
+FINAL_SCORE_CUTOFF = float(os.getenv("FINAL_SCORE_CUTOFF", "0.35"))
+# Máximo de resultados sobre los que aplicar reranker
+RERANK_TOP_N = int(os.getenv("RERANK_TOP_N", "50"))
+# Número mínimo de tokens relevantes para activar filtro léxico
+MIN_QUERY_TOKENS_FOR_OVERLAP = int(os.getenv("MIN_QUERY_TOKENS_FOR_OVERLAP", "2"))
+# Solapamiento mínimo de tokens query-documento para considerar relevante
+MIN_QUERY_TERM_OVERLAP = int(os.getenv("MIN_QUERY_TERM_OVERLAP", "1"))
+# Longitud mínima de token para filtro léxico
+MIN_QUERY_TOKEN_LENGTH = int(os.getenv("MIN_QUERY_TOKEN_LENGTH", "3"))
+# Número máximo de subconsultas generativas de intención a evaluar
+INTENT_MAX_KEYWORDS = int(os.getenv("INTENT_MAX_KEYWORDS", "3"))
 
 # Límites de recuperación
 TOP_N = int(os.getenv("TOP_N", 3000))

@@ -1,4 +1,5 @@
 # Script para la gestión del acceso a Qdrant
+import logging
 import requests
 
 # Importación del config del servicio (estructura actual: src/search)
@@ -10,6 +11,7 @@ from search.config import (
 
 # Verificación TLS para requests
 VERIFY_TLS = str(CACERT_PATH) if CACERT_PATH.exists() else False
+logger = logging.getLogger("clio.db")
 
 
 # ==========================================================
@@ -26,11 +28,12 @@ class QdrantAccessException(Exception):
 # Wrapper de una colección de Qdrant
 # ==========================================================
 class CollectionWrapper:
-    def __init__(self, name, api_url, headers, cacert_path):
+    def __init__(self, name, api_url, headers, cacert_path, session):
         self.name = name
         self.api_url = api_url
         self.headers = headers
         self.cacert_path = str(cacert_path) if cacert_path else False
+        self.session = session
 
     # Ejecuta una búsqueda vectorial sobre la colección
     def query(self, query_embeddings, n_results, filters=None, with_payload=False, with_vector=False):
@@ -49,11 +52,12 @@ class CollectionWrapper:
             if filters:
                 body["filter"] = filters
 
-            resp = requests.post(
+            resp = self.session.post(
                 f"{self.api_url}/collections/{self.name}/points/search",
                 headers=self.headers,
                 verify=self.cacert_path,
                 json=body,
+                timeout=20,
             )
 
             if resp.status_code != 200:
@@ -93,22 +97,23 @@ class DbEngine:
         return cls._instance
 
     def _initialize(self):
+        self.session = requests.Session()
         self.headers = {
             "Content-Type": "application/json",
             "api-key": QDRANT_API_KEY,
         }
 
         self.collections = {
-            "titulos": CollectionWrapper("titulos", QDRANT_URL, self.headers, VERIFY_TLS),
-            "descripciones": CollectionWrapper("descripciones", QDRANT_URL, self.headers, VERIFY_TLS),
-            "cabeceras": CollectionWrapper("cabeceras", QDRANT_URL, self.headers, VERIFY_TLS),
-            "contenidos": CollectionWrapper("contenidos", QDRANT_URL, self.headers, VERIFY_TLS),
+            "titulos": CollectionWrapper("titulos", QDRANT_URL, self.headers, VERIFY_TLS, self.session),
+            "descripciones": CollectionWrapper("descripciones", QDRANT_URL, self.headers, VERIFY_TLS, self.session),
+            "cabeceras": CollectionWrapper("cabeceras", QDRANT_URL, self.headers, VERIFY_TLS, self.session),
+            "contenidos": CollectionWrapper("contenidos", QDRANT_URL, self.headers, VERIFY_TLS, self.session),
         }
 
         # Debug inicial
         for name, wrapper in self.collections.items():
             count = self._count_collection(wrapper.name)
-            print(f"[QDRANT] Collection {name}: {count} documents")
+            logger.info("[QDRANT] Collection %s: %s documents", name, count)
 
     def get_collection(self, name):
         return self.collections.get(name)
@@ -119,15 +124,16 @@ class DbEngine:
     # Cuenta los elementos de una colección
     def _count_collection(self, collection_name):
         try:
-            resp = requests.get(
+            resp = self.session.get(
                 f"{QDRANT_URL}/collections/{collection_name}",
                 headers=self.headers,
                 verify=VERIFY_TLS,
+                timeout=20,
             )
             if resp.status_code == 200:
                 return resp.json().get("result", {}).get("points_count", 0)
         except Exception as e:
-            print(f"[QDRANT] Error contando colección {collection_name}: {e}")
+            logger.warning("[QDRANT] Error counting collection %s: %s", collection_name, e)
         return 0
 
     # Devuelve payloads por lista de IDs
@@ -136,11 +142,12 @@ class DbEngine:
             return {}
 
         try:
-            resp = requests.post(
+            resp = self.session.post(
                 f"{QDRANT_URL}/collections/{collection_name}/points",
                 headers=self.headers,
                 verify=VERIFY_TLS,
                 json={"ids": ids, "with_payload": True},
+                timeout=20,
             )
 
             if resp.status_code != 200:
@@ -157,7 +164,7 @@ class DbEngine:
 
         except Exception as e:
             raise QdrantAccessException(
-                f"[DbEngine] Error en get_payloads_bulk({collection_name}): {e}"
+                f"[DbEngine] Error in get_payloads_bulk({collection_name}): {e}"
             )
 
     # Devuelve todos los datos de un dataset por su UID
@@ -192,7 +199,7 @@ class DbEngine:
             return {"hits": [], "total": {"value": 0}}
 
         except Exception as e:
-            raise QdrantAccessException(f"[DbEngine] Error en get_item: {e}")
+            raise QdrantAccessException(f"[DbEngine] Error in get_item: {e}")
 
     # Devuelve el primer payload de una colección para un dataset_uid
     def _get_first_payload_by_dataset(self, collection, dataset_uid):
@@ -207,11 +214,12 @@ class DbEngine:
                 "limit": 1,
             }
 
-            resp = requests.post(
+            resp = self.session.post(
                 f"{QDRANT_URL}/collections/{collection}/points/scroll",
                 headers=self.headers,
                 verify=VERIFY_TLS,
                 json=body,
+                timeout=20,
             )
 
             if resp.status_code != 200:
@@ -226,7 +234,7 @@ class DbEngine:
 
         except Exception as e:
             raise QdrantAccessException(
-                f"[DbEngine] Error en _get_first_payload_by_dataset({collection}): {e}"
+                f"[DbEngine] Error in _get_first_payload_by_dataset({collection}): {e}"
             )
 
     # Devuelve todos los payloads de un dataset en una colección
@@ -242,11 +250,12 @@ class DbEngine:
                 "limit": 1000,
             }
 
-            resp = requests.post(
+            resp = self.session.post(
                 f"{QDRANT_URL}/collections/{collection}/points/scroll",
                 headers=self.headers,
                 verify=VERIFY_TLS,
                 json=body,
+                timeout=20,
             )
 
             if resp.status_code != 200:
@@ -261,72 +270,92 @@ class DbEngine:
 
         except Exception as e:
             raise QdrantAccessException(
-                f"[DbEngine] Error en get_all_resources_by_dataset_uid({collection}): {e}"
+                f"[DbEngine] Error in get_all_resources_by_dataset_uid({collection}): {e}"
             )
 
     # Búsqueda filtrada sin query
-    def get_filtered_items(self, filters, limit=1000):
+    def get_filtered_items(self, filters, limit=None, page_size=1000):
         items = []
-
-        body = {
-            "filter": filters,
-            "with_payload": True,
-            "limit": limit,
-        }
+        offset = None
 
         try:
-            resp = requests.post(
-                f"{QDRANT_URL}/collections/titulos/points/scroll",
-                headers=self.headers,
-                verify=VERIFY_TLS,
-                json=body,
-            )
+            while True:
+                if limit is None:
+                    batch_limit = page_size
+                else:
+                    remaining = limit - len(items)
+                    if remaining <= 0:
+                        break
+                    batch_limit = min(page_size, remaining)
 
-            if resp.status_code != 200:
-                raise QdrantAccessException(
-                    f"Qdrant get_filtered_items failed ({resp.status_code}): {resp.text}"
+                body = {
+                    "filter": filters,
+                    "with_payload": True,
+                    "limit": batch_limit,
+                }
+                if offset is not None:
+                    body["offset"] = offset
+
+                resp = self.session.post(
+                    f"{QDRANT_URL}/collections/titulos/points/scroll",
+                    headers=self.headers,
+                    verify=VERIFY_TLS,
+                    json=body,
+                    timeout=20,
                 )
 
-            pts = resp.json().get("result", {}).get("points", [])
+                if resp.status_code != 200:
+                    raise QdrantAccessException(
+                        f"Qdrant get_filtered_items failed ({resp.status_code}): {resp.text}"
+                    )
 
-            for pt in pts:
-                payload = pt.get("payload", {}) or {}
-                items.append({
-                    "id": payload.get("dataset_uid"),
-                    "data_space": payload.get("data_space"),
-                    "identifier": payload.get("identifier"),
-                    "asset_id": payload.get("asset_id"),
-                    "participant": payload.get("participant"),
-                    "title": payload.get("text", ""),
-                    "description": payload.get("description", ""),
-                    "keywords": payload.get("keywords", []),
-                    "content_type": payload.get("content_type"),
-                    "in_series": payload.get("in_series"),
-                    "issued": payload.get("issued"),
-                    "modified": payload.get("modified"),
-                    "accrual_periodicity": payload.get("accrual_periodicity"),
-                    "temporal_resolution": payload.get("temporal_resolution"),
-                    "temporal": payload.get("temporal"),
-                    "spatial": payload.get("spatial"),
-                    "access_rights": payload.get("access_rights"),
-                    "sample_asset_id": payload.get("sample_asset_id"),
-                    "resource_paths": payload.get("resource_paths", []),
-                })
+                result = resp.json().get("result", {}) or {}
+                pts = result.get("points", []) or []
+
+                for pt in pts:
+                    payload = pt.get("payload", {}) or {}
+                    items.append({
+                        "id": payload.get("dataset_uid"),
+                        "data_space": payload.get("data_space"),
+                        "identifier": payload.get("identifier"),
+                        "asset_id": payload.get("asset_id"),
+                        "participant": payload.get("participant"),
+                        "title": payload.get("text", ""),
+                        "description": payload.get("description", ""),
+                        "keywords": payload.get("keywords", []),
+                        "content_type": payload.get("content_type"),
+                        "in_series": payload.get("in_series"),
+                        "issued": payload.get("issued"),
+                        "modified": payload.get("modified"),
+                        "accrual_periodicity": payload.get("accrual_periodicity"),
+                        "temporal_resolution": payload.get("temporal_resolution"),
+                        "temporal": payload.get("temporal"),
+                        "spatial": payload.get("spatial"),
+                        "access_rights": payload.get("access_rights"),
+                        "sample_asset_id": payload.get("sample_asset_id"),
+                        "resource_paths": payload.get("resource_paths", []),
+                    })
+
+                next_offset = result.get("next_page_offset")
+                if next_offset is None or not pts:
+                    break
+                offset = next_offset
 
             return items
 
         except Exception as e:
-            raise QdrantAccessException(f"[DbEngine] Error en get_filtered_items: {e}")
+            raise QdrantAccessException(f"[DbEngine] Error in get_filtered_items: {e}")
 
 
     # Recupera un payload individual por ID
     def _get_payload(self, collection, id):
         try:
-            resp = requests.post(
+            resp = self.session.post(
                 f"{QDRANT_URL}/collections/{collection}/points",
                 headers=self.headers,
                 verify=VERIFY_TLS,
                 json={"ids": [id], "with_payload": True},
+                timeout=20,
             )
 
             if resp.status_code != 200:
@@ -341,5 +370,5 @@ class DbEngine:
 
         except Exception as e:
             raise QdrantAccessException(
-                f"[DbEngine] Error en _get_payload({collection}): {e}"
+                f"[DbEngine] Error in _get_payload({collection}): {e}"
             )

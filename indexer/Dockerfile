@@ -1,4 +1,5 @@
-FROM python:3.11-slim
+ARG PYTHON_IMAGE=python:3.11.11-slim-bookworm
+FROM ${PYTHON_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -37,4 +38,3 @@ CMD ["sh", "-c", "\
     echo '[INDEXER] Indexing finished, container alive' && \
     tail -f /dev/null \
 "]
-

@@ -1,12 +1,14 @@
 import json
 import time
 import hashlib
+import uuid
 import pandas as pd
 import numpy as np
 from io import StringIO
 from typing import Optional, List
 from collections import Counter
 import math
+from pydantic import BaseModel, Field
 
 # Servicios externos
 from fastapi import FastAPI, Query, HTTPException, status, Body
@@ -22,9 +24,14 @@ from search.generative import GenerativeEngine
 from search.semantic import SemanticEngine
 from search.config import (
     GENERATIVE_MODEL_NAME,
+    GENERATIVE_FALLBACK_MODEL_NAME,
+    GENERATIVE_REASONING_EFFORT,
+    GENERATIVE_TIMEOUT_SECONDS,
+    GENERATIVE_CACHE_TTL_SECONDS,
     SEMANTIC_MODEL_NAME,
     DESACTIVAR_CACHE_REDIS,
 )
+from search.mail import EmailSender, DSRegistration
 
 # =====================================================================
 # Inicialización de FastAPI
@@ -39,16 +46,73 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 # =====================================================================
 # Inicialización de componentes
 # =====================================================================
 
 log = LoggerOpenSearch()
 logbus = LoggerBuscador()
-generative = GenerativeEngine(GENERATIVE_MODEL_NAME, logbus)
+generative = GenerativeEngine(
+    GENERATIVE_MODEL_NAME,
+    logbus,
+    fallback_model_name=GENERATIVE_FALLBACK_MODEL_NAME,
+    reasoning_effort=GENERATIVE_REASONING_EFFORT,
+    timeout_seconds=GENERATIVE_TIMEOUT_SECONDS,
+    cache_ttl_seconds=GENERATIVE_CACHE_TTL_SECONDS,
+)
 db = DbEngine()
 semantic = SemanticEngine(SEMANTIC_MODEL_NAME, db, generative, logbus)
 search = SearchEngine(db, generative, semantic, logbus)
+
+
+@app.middleware("http")
+async def request_logging_middleware(request: Request, call_next):
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+    request.state.request_id = request_id
+    start = time.perf_counter()
+
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        duration_ms = round((time.perf_counter() - start) * 1000, 2)
+        logbus.exception(
+            "[HTTP] request_id=%s method=%s path=%s status=500 duration_ms=%s error=%s",
+            request_id,
+            request.method,
+            request.url.path,
+            duration_ms,
+            exc,
+        )
+        raise
+
+    duration_ms = round((time.perf_counter() - start) * 1000, 2)
+    response.headers["X-Request-ID"] = request_id
+    logbus.info(
+        "[HTTP] request_id=%s method=%s path=%s status=%s duration_ms=%s",
+        request_id,
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration_ms,
+    )
+    return response
+
+
+class AssistantState(BaseModel):
+    goal: str = ""
+    include_terms: List[str] = Field(default_factory=list)
+    exclude_terms: List[str] = Field(default_factory=list)
+    selected_source: str = "all"
+    selected_formats: List[str] = Field(default_factory=list)
+    sort_by: str = "relevance"
+
+
+class AssistantRefinePayload(BaseModel):
+    instruction: str
+    state: AssistantState
+    available_sources: List[str] = Field(default_factory=list)
+    available_formats: List[str] = Field(default_factory=list)
 
 # =====================================================================
 # Control de errores de Qdrant
@@ -56,7 +120,13 @@ search = SearchEngine(db, generative, semantic, logbus)
 
 @app.exception_handler(QdrantAccessException)
 async def qdrant_exception_handler(request: Request, exc: QdrantAccessException):
-    print(f"[QDRANT ERROR] {exc}")
+    request_id = getattr(request.state, "request_id", "-")
+    logbus.error(
+        "[QDRANT ERROR] request_id=%s path=%s detail=%s",
+        request_id,
+        request.url.path,
+        exc,
+    )
     return JSONResponse(
         status_code=exc.status_code or 502,
         content={"detail": str(exc)},
@@ -66,10 +136,6 @@ async def qdrant_exception_handler(request: Request, exc: QdrantAccessException)
 # =====================================================================
 # Helper: cálculo de facetas desde la lista completa de resultados
 # =====================================================================
-# NOTA: get_filtered_items tiene limit=1000 en db.py. Si el catálogo
-# crece por encima de ese número, las facetas serán incompletas.
-# Considera subir ese límite o implementar scroll completo en db.py.
-
 def compute_facets(results: list) -> dict:
     """
     Calcula facet_counts al estilo Solr desde la lista completa de resultados
@@ -108,6 +174,23 @@ def compute_facets(results: list) -> dict:
         "content_type": to_solr_list(content_type_counts),
         "keywords": to_solr_list(keywords_counts),
     }
+
+
+def flatten_intent_hits(intent_hits: list) -> list:
+    """
+    Convierte hits de intención (agrupados por query) a lista plana de datasets,
+    manteniendo metadatos de la sugerencia para el frontend.
+    """
+    flat_hits = []
+    for group in intent_hits or []:
+        group_hits = (group.get("resultados") or {}).get("hits", [])
+        for hit in group_hits:
+            item = dict(hit)
+            item["_intent_query"] = group.get("query", "")
+            item["_intent_title"] = group.get("title", "")
+            item["_intent_description"] = group.get("description", "")
+            flat_hits.append(item)
+    return flat_hits
 
 
 # =====================================================================
@@ -180,6 +263,8 @@ def search_api(
     # ------------------------------------------------------------------
     intro = ""
     additional = ""
+    query_classification = "filters_only"
+    intent_groups = []
 
     if not q:
         # Búsqueda por filtros únicamente
@@ -192,8 +277,14 @@ def search_api(
         # Capturamos los campos generativos si existen, para el responseHeader
         intro = r_search.get("intro", "")
         additional = r_search.get("additional", "")
+        query_classification = r_search.get("type", "keywords")
+        raw_hits = r_search.get("hits", [])
 
-        results = r_search.get("hits", [])
+        if query_classification == "intent":
+            intent_groups = raw_hits
+            results = flatten_intent_hits(raw_hits)
+        else:
+            results = raw_hits
 
     # ------------------------------------------------------------------
     # Cálculo de facetas sobre el conjunto completo
@@ -217,6 +308,7 @@ def search_api(
     # ------------------------------------------------------------------
     params = {
         "type": search_type,
+        "query_classification": query_classification,
         "rows": rows,
         "start": start_offset,
     }
@@ -260,6 +352,7 @@ def search_api(
         "facet_counts": {
             "facet_fields": facet_fields,
         },
+        "intent_groups": intent_groups,
     }
 
     log.save_log(q, q_time_ms / 1000, client_ip)
@@ -275,7 +368,7 @@ def search_api(
 def read_dataset(dataset_uid: str):
     data = db.get_item(dataset_uid)
     if not data or not data["hits"]:
-        raise HTTPException(status_code=404, detail="No encontrado")
+        raise HTTPException(status_code=404, detail="Not found")
     return data["hits"][0]["_source"]
 
 
@@ -289,16 +382,31 @@ def get_suggestions(dataset_uid: str):
 
     if not resp or ("response" in resp and resp["response"] != "OK"):
         logbus.error(
-            "Error durante la generación de sugerencias para dataset %s: %s",
+            "Error while generating suggestions for dataset %s: %s",
             dataset_uid,
             resp,
         )
         raise HTTPException(
             status_code=404,
-            detail=resp.get("response", "Error generando sugerencias"),
+            detail=resp.get("response", "Error generating suggestions"),
         )
 
     return resp
+
+
+# =====================================================================
+# Endpoint: refinamiento del asistente de búsqueda
+# =====================================================================
+
+@app.post("/assistant/refine")
+def assistant_refine(payload: AssistantRefinePayload):
+    refinement = generative.refine_assistant_strategy(
+        instruction=payload.instruction,
+        state=payload.state.model_dump(),
+        available_sources=payload.available_sources,
+        available_formats=payload.available_formats,
+    )
+    return refinement.model_dump()
 
 
 # =====================================================================
@@ -309,7 +417,7 @@ def get_suggestions(dataset_uid: str):
 def get_dataset_sample(dataset_uid: str):
     recursos = db.get_all_resources_by_dataset_uid("contenidos", dataset_uid)
     if not recursos:
-        raise HTTPException(status_code=404, detail="No hay recursos CSV para este dataset")
+        raise HTTPException(status_code=404, detail="No CSV resources for this dataset")
 
     muestras = []
 
@@ -333,7 +441,7 @@ def get_dataset_sample(dataset_uid: str):
             )
             muestra = df.head(10).replace({np.nan: None}).to_dict(orient="records")
         except Exception as e:
-            muestra = f"Error leyendo CSV: {e}"
+            muestra = f"Error reading CSV: {e}"
 
         muestras.append({
             "resource_name": resource_name,
@@ -341,7 +449,7 @@ def get_dataset_sample(dataset_uid: str):
         })
 
     if not muestras:
-        raise HTTPException(status_code=404, detail="No se pudo obtener ninguna muestra")
+        raise HTTPException(status_code=404, detail="Could not retrieve any sample")
 
     return {"response": muestras}
 
@@ -355,16 +463,37 @@ def read_item(titulo: str):
     return semantic.similar_items(titulo)
 
 
+
+# =====================================================================
+# Endpoint: Petición de inclusiónn de un nuevo espacio de datos
+# =====================================================================
+
+@app.post("/register")
+def register_website(payload: DSRegistration):
+    try:
+        email_sender = EmailSender()
+        admin_msg = email_sender.generate_body(payload)
+        email_sender.send_email(admin_msg)
+
+        return {"ok": True}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error sending email: {e}")
+
+
 # =====================================================================
 # Manejador global de excepciones
 # =====================================================================
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    import traceback
-    print(f"[ERROR] Unhandled exception in {request.url}: {exc}")
-    logbus.error("Error inesperado en endpoint: %s", exc)
-    traceback.print_exc()
+    request_id = getattr(request.state, "request_id", "-")
+    logbus.exception(
+        "[ERROR] request_id=%s method=%s path=%s detail=%s",
+        request_id,
+        request.method,
+        request.url.path,
+        exc,
+    )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Internal Server Error"},

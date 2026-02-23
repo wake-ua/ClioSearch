@@ -9,7 +9,7 @@ from logging.handlers import RotatingFileHandler
 # Configuración de directorio de logs
 # ==========================================================
 
-LOG_DIR = os.getenv("LOG_DIR", "/app/logs")
+LOG_DIR = os.getenv("LOG_DIR", "./app/logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
 
@@ -44,7 +44,10 @@ class LoggerOpenSearch:
                         datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     ])
         except Exception as e:
-            print(f"[LOGGER] Error escribiendo en log de consultas: {e}")
+            logging.getLogger("clio.querylog").exception(
+                "[LOGGER] Error writing search log: %s",
+                e,
+            )
 
 
 # ==========================================================
@@ -53,9 +56,12 @@ class LoggerOpenSearch:
 class LoggerBuscador:
     def __init__(self, logfile="buscador_server.log"):
         logfile_path = os.path.join(LOG_DIR, logfile)
+        log_level_name = os.getenv("LOG_LEVEL", "INFO").upper()
+        log_level = getattr(logging, log_level_name, logging.INFO)
 
         self.logger = logging.getLogger(f"buscador_{logfile}")
-        self.logger.setLevel(logging.ERROR)
+        self.logger.setLevel(log_level)
+        self.logger.propagate = False
 
         formatter = logging.Formatter(
             "%(asctime)s [%(levelname)s] %(message)s"
@@ -67,11 +73,22 @@ class LoggerBuscador:
             backupCount=3,
         )
         file_handler.setFormatter(formatter)
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(formatter)
 
         # Evitar handlers duplicados
         if not self.logger.handlers:
             self.logger.addHandler(file_handler)
-            self.logger.addHandler(logging.StreamHandler())
+            self.logger.addHandler(stream_handler)
+
+    def debug(self, msg, *args, **kwargs):
+        self.logger.debug(msg, *args, **kwargs)
+
+    def info(self, msg, *args, **kwargs):
+        self.logger.info(msg, *args, **kwargs)
+
+    def warning(self, msg, *args, **kwargs):
+        self.logger.warning(msg, *args, **kwargs)
 
     def error(self, msg, *args, **kwargs):
         self.logger.error(msg, *args, **kwargs)

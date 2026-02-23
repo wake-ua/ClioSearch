@@ -1,5 +1,6 @@
 # Script para gestionar la lógica de las búsquedas y accesos a "db" para la recuperación de los datos
 import pickle
+import re
 import time
 
 # Importación de componentes del buscador (estructura actual: src/search)
@@ -10,6 +11,12 @@ from search.config import (
     SCORES_PESOS,
     UMBRAL_SIMILITUD,
     UMBRAL_SIMILITUD_GENERATIVO,
+    FINAL_SCORE_CUTOFF,
+    RERANK_TOP_N,
+    MIN_QUERY_TOKENS_FOR_OVERLAP,
+    MIN_QUERY_TERM_OVERLAP,
+    MIN_QUERY_TOKEN_LENGTH,
+    INTENT_MAX_KEYWORDS,
     TOP_N,
     K_MAX,
 )
@@ -20,19 +27,18 @@ from search.db import QdrantAccessException
 RESPUESTA_ADICIONAL = (
     ""
 )
-RESPUESTA_NO_RESULTADOS = "<p> Lamentablemente no disponemos de esos datos</p>"
+RESPUESTA_NO_RESULTADOS = "<p>Unfortunately, we do not currently have those data.</p>"
 # ==============================================================================================================================
 
 
 class SearchEngine:
     def __init__(self, db, generative, semantic, logger):
-        print("Created Search Engine")
-
         # Vincular otros componentes del buscador
         self.db = db
         self.generative = generative
         self.semantic = semantic
         self.logger = logger
+        self.logger.info("Created Search Engine")
 
         # Cargamos el clasificador de intención
         self.query_classifier = pickle.load(open(QUERY_CLASSIFIER_PATH, "rb"))
@@ -40,29 +46,94 @@ class SearchEngine:
         self.pesos = SCORES_PESOS
         self.umbral_similitud = UMBRAL_SIMILITUD
         self.umbral_similitud_generativo = UMBRAL_SIMILITUD_GENERATIVO
+        self.final_score_cutoff = FINAL_SCORE_CUTOFF
+        self.rerank_top_n = RERANK_TOP_N
+        self.min_query_tokens_for_overlap = MIN_QUERY_TOKENS_FOR_OVERLAP
+        self.min_query_term_overlap = MIN_QUERY_TERM_OVERLAP
+        self.min_query_token_length = MIN_QUERY_TOKEN_LENGTH
+        self.intent_max_keywords = INTENT_MAX_KEYWORDS
         self.top_n = TOP_N
         self.k = K_MAX
+        self.stopwords = {
+            "the", "and", "for", "with", "from", "into", "that", "this", "are", "was", "were",
+            "los", "las", "del", "que", "para", "con", "una", "uno", "unos", "unas", "por", "sobre",
+            "entre", "como", "desde", "hasta", "sus", "sin", "más", "menos", "datos", "dataset",
+        }
+
+    # ==========================================================================================================================
+    def _extract_tokens(self, text):
+        tokens = re.findall(r"[a-z0-9]{2,}", (text or "").lower())
+        return {
+            tok for tok in tokens
+            if len(tok) >= self.min_query_token_length and tok not in self.stopwords
+        }
+
+    # ==========================================================================================================================
+    def _lexical_overlap_filter(self, query, hits):
+        query_tokens = self._extract_tokens(query)
+        if len(query_tokens) < self.min_query_tokens_for_overlap:
+            return hits
+
+        kept = []
+        for hit in hits:
+            text = " ".join([
+                str(hit.get("title", "")),
+                str(hit.get("description", "")),
+                " ".join(hit.get("keywords", []) or []),
+                str(hit.get("participant", "")),
+                str(hit.get("data_space", "")),
+                str(hit.get("content_type", "")),
+            ])
+            hit_tokens = self._extract_tokens(text)
+            overlap = len(query_tokens.intersection(hit_tokens))
+            if overlap >= min(self.min_query_term_overlap, len(query_tokens)):
+                kept.append(hit)
+
+        self.logger.debug(
+            "[LEXICAL FILTER] query_tokens=%s hits_before=%s hits_after=%s",
+            len(query_tokens),
+            len(hits),
+            len(kept),
+        )
+        return kept
+
+    # ==========================================================================================================================
+    def _final_relevance_cutoff(self, hits):
+        if not self.final_score_cutoff:
+            return hits
+        filtered = [h for h in hits if float(h.get("score", 0.0)) >= self.final_score_cutoff]
+        self.logger.debug(
+            "[SCORE FILTER] cutoff=%s hits_before=%s hits_after=%s",
+            self.final_score_cutoff,
+            len(hits),
+            len(filtered),
+        )
+        return filtered
 
     # ==========================================================================================================================
     # Función del endpoint "search" para la ejecución de queries
     def search(self, text, filters=None):
-        print(f"[SEARCH] Consulta recibida: {text}")
+        self.logger.info("[SEARCH] query=%s", text)
         ini_query = time.time()
 
-        query_type = 0  # ahora siempre keyword (“intent” desactivado)
+        query_type = self.query_classifier.predict(self.semantic.model.encode([text])).tolist()[0]
 
-        print(f"[SEARCH] Tipo de consulta clasificada: {'intent' if query_type == 1 else 'keyword'}")
-        print(f"[Tiempo Keyword-Intent] {time.time() - ini_query}")
+        self.logger.info(
+            "[SEARCH] query_type=%s classify_duration_s=%.3f",
+            "intent" if query_type == 1 else "keyword",
+            time.time() - ini_query,
+        )
 
         if query_type == 1:
             ini_get_keywords = time.time()
-            if FLAG_ADICIONAL_GENERATIVO:
-                keywords = self.generative.get_keywords(text, adicional=True)
-            else:
-                keywords = self.generative.get_keywords(text)
 
-            print(f"[Tiempo Generar-Keywords] {time.time() - ini_get_keywords}")
-            print(f"[SEARCH] Keywords generadas: {keywords}")
+            keywords = self.generative.get_keywords(text)
+
+            self.logger.debug(
+                "[INTENT] keyword_generation_duration_s=%.3f generated_keywords=%s",
+                time.time() - ini_get_keywords,
+                len(getattr(keywords, "keywords", []) or []),
+            )
 
             return self.get_intent_results(keywords, text, filters)
 
@@ -247,11 +318,13 @@ class SearchEngine:
         try:
             tit, des, cab, con = self.semantic.query_collections(query, k=self.k, filters=filters)
         except QdrantAccessException as e:
-            print(f"[SEARCH] Error en consulta Qdrant: {e}")
-            self.logger.exception(f"[SEARCH] Error en consulta Qdrant: {e}")
+            self.logger.exception("[SEARCH] Error querying Qdrant: %s", e)
             raise
 
-        print(f"[Tiempo Query] {time.time() - ini_query}")
+        self.logger.debug(
+            "[SEARCH] qdrant_query_duration_s=%.3f",
+            time.time() - ini_query,
+        )
 
         p_tit = {id_: pl for id_, pl in zip(tit.get("ids", []), tit.get("payloads", []))}
         p_des = {id_: pl for id_, pl in zip(des.get("ids", []), des.get("payloads", []))}
@@ -295,15 +368,24 @@ class SearchEngine:
                 hits.append(hit)
 
         if not hits:
-            print(f"[FILTRO SIMILITUD] Ningún recurso supera el umbral {threshold}")
+            self.logger.debug(
+                "[SIMILARITY FILTER] no_results threshold=%s",
+                threshold,
+            )
             return []
 
         hits.sort(key=lambda x: x["score"], reverse=True)
 
         inicio_rerank = time.time()
         if hasattr(self.semantic, "rerank_results") and getattr(self.semantic, "usar_reranker", False):
-            hits = self.semantic.rerank_results(query, hits, top_n=10)
-        print(f'[Tiempo Rerank: {time.time() - inicio_rerank}]')
+            hits = self.semantic.rerank_results(query, hits, top_n=self.rerank_top_n)
+        self.logger.debug(
+            "[RERANK] duration_s=%.3f",
+            time.time() - inicio_rerank,
+        )
+
+        hits = self._final_relevance_cutoff(hits)
+        hits = self._lexical_overlap_filter(query, hits)
 
         if limit:
             hits = hits[:limit]
@@ -313,7 +395,7 @@ class SearchEngine:
     # ========================================================================================================================== #
     # Búsqueda keyword → Salida API
     def get_keyword_results(self, query, filters=None):
-        print(f"[KEYWORD] Ejecutando búsqueda manual para: '{query}'")
+        self.logger.info("[KEYWORD] query=%s", query)
 
         try:
             reranked_hits = self.search_single_query(
@@ -324,12 +406,11 @@ class SearchEngine:
             )
 
         except QdrantAccessException as e:
-            print(f"[KEYWORD] Error accediendo a Qdrant: {e}")
-            self.logger.exception(f"[SEARCH] Error accediendo a Qdrant: {e}")
+            self.logger.exception("[KEYWORD] Error accessing Qdrant: %s", e)
 
             return {
                 "type": "error",
-                "detail": "Error accediendo a la base de datos, inténtelo más tarde.",
+                "detail": "Error accessing the database. Please try again later.",
                 "error": str(e)
             }
 
@@ -344,12 +425,12 @@ class SearchEngine:
 
         if not reranked_hits:
             if FLAG_NO_RESULTADOS_GENERATIVO:
-                intro = "<p class='font-semibold'>Parece que no tenemos en nuestra base de datos la información que buscas, pero no te preocupes, hemos encontrado algo que quizá te sirva:</p><br>"
+                intro = "<p class='font-semibold'>It seems we do not have the information you are looking for in our database, but we found something that might help:</p><br>"
                 intro += self.generative.get_data_sources_response(query)
             else:
                 intro = RESPUESTA_NO_RESULTADOS
 
-            print("[KEYWORD] Sin resultados, generando respuesta vacía.")
+            self.logger.info("[KEYWORD] no_results_for_query=%s", query)
 
             return {
                 "type": "keywords",
@@ -368,22 +449,33 @@ class SearchEngine:
         }
 
     # ========================================================================================================================== #
-    # Búsqueda por intención → múltiples keywords
+    # Intent search -> multiple keywords
     def get_intent_results(self, queries, intent, filters):
-        print(f"[INTENT] Ejecutando búsqueda para la intención: '{intent}'")
+        self.logger.info("[INTENT] intent=%s", intent)
 
         resultados_finales = []
         total_hits = 0
         ya_encontrados = set()
+        last_query = intent
 
         if FLAG_ADICIONAL_GENERATIVO:
-            adaptativo = queries.get("extra", RESPUESTA_ADICIONAL)
+            adaptativo = getattr(queries, "extra", RESPUESTA_ADICIONAL)
         else:
             adaptativo = RESPUESTA_ADICIONAL
 
-        for q in queries["keywords"]:
-            query = q["consulta"]
-            print(f"[INTENT] Ejecutando consulta para la keyword: '{query}'")
+        self.logger.debug(
+            "[INTENT] generated_queries_count=%s",
+            len(getattr(queries, "keywords", []) or []),
+        )
+        seen_queries = set()
+        for q in (queries.keywords or [])[:self.intent_max_keywords]:
+            query = q.query
+            query_key = (query or "").strip().lower()
+            if not query_key or query_key in seen_queries:
+                continue
+            seen_queries.add(query_key)
+            last_query = query
+            self.logger.debug("[INTENT] running_subquery=%s", query)
 
             try:
                 reranked_hits = self.search_single_query(
@@ -393,11 +485,11 @@ class SearchEngine:
                     filters=filters
                 )
             except QdrantAccessException as e:
-                print(f"[KEYWORD] Error accediendo a Qdrant: {e}")
+                self.logger.exception("[INTENT] Error accessing Qdrant: %s", e)
 
                 return {
                     "type": "error",
-                    "detail": "Error accediendo a la base de datos, inténtelo más tarde.",
+                    "detail": "Error accessing the database. Please try again later.",
                     "error": str(e)
                 }
 
@@ -406,16 +498,17 @@ class SearchEngine:
             if reranked_hits:
                 for r in reranked_hits:
                     ya_encontrados.add(r["id"])
-                q["resultados"] = {"hits": reranked_hits}
+                q_data = q.model_dump()
+                q_data["resultados"] = {"hits": reranked_hits}
                 total_hits += len(reranked_hits)
-                resultados_finales.append(q)
+                resultados_finales.append(q_data)
 
-        print(f"[INTENT] Total resultados acumulados: {total_hits}")
+        self.logger.info("[INTENT] total_hits=%s", total_hits)
 
         if total_hits == 0:
             if FLAG_NO_RESULTADOS_GENERATIVO:
-                intro = "<p class='font-semibold'>Parece que no tenemos en nuestra base de datos la información que buscas, pero no te preocupes, hemos encontrado algo que quizá te sirva:</p><br>"
-                intro += self.generative.get_data_sources_response(query)
+                intro = "<p class='font-semibold'>It seems we do not have the information you are looking for in our database, but we found something that might help:</p><br>"
+                intro += self.generative.get_data_sources_response(last_query)
             else:
                 intro = RESPUESTA_NO_RESULTADOS
 
@@ -431,6 +524,6 @@ class SearchEngine:
             "type": "intent",
             "total": total_hits,
             "hits": resultados_finales,
-            "intro": queries.get("intro", ""),
+            "intro": queries.intro,
             "additional": adaptativo
         }

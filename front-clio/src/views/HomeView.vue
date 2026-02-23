@@ -1,198 +1,373 @@
 <script setup>
-import { Sparkles, Search } from 'lucide-vue-next';
-import { ref } from 'vue';
-import ResultCard from '@/components/ResultCard.vue';
-import Loading from '@/components/Loading.vue';
+import { computed, onMounted, ref, watch } from "vue";
+import { Bot, ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-vue-next";
+import ResultCard from "@/components/ResultCard.vue";
+import SearchHero from "@/components/SearchHero.vue";
+import SearchFiltersPanel from "@/components/SearchFiltersPanel.vue";
+import MobileFiltersDrawer from "@/components/MobileFiltersDrawer.vue";
+import { useSearchResults } from "@/composables/useSearchResults";
+import { useSearchRequest } from "@/composables/useSearchRequest";
+import { useSafeHtml } from "@/composables/useSafeHtml";
+
+const results = ref([]);
+const intentGroups = ref([]);
+const queryClassification = ref("keywords");
+const availableSources = ref([]);
+const availableFormats = ref([]);
+const query = ref("");
+const loading = ref(false);
+const error = ref(null);
+const resultsSection = ref(null);
+const selectedSource = ref("all");
+const selectedFormats = ref([]);
+const sortBy = ref("relevance");
+const expandedIntentGroup = ref("");
+const showMobileFilters = ref(false);
+const responseTimeMs = ref(null);
+
+const assistantIntro = ref("");
+const assistantAdditional = ref("");
+const showGuidanceDetails = ref(false);
+
+const {
+  normalizeWhitespace,
+  preparedResults,
+  filteredResults,
+  filteredIntentGroups,
+  resultCount,
+  hasAnyResults,
+  assistantResponseText,
+  showAssistantResponse,
+  getIntentGroupKey,
+} = useSearchResults({
+  results,
+  intentGroups,
+  query,
+  selectedSource,
+  selectedFormats,
+  sortBy,
+  queryClassification,
+  loading,
+  error,
+  assistantIntro,
+});
+
+const { runSearch } = useSearchRequest({
+  query,
+  loading,
+  error,
+  results,
+  intentGroups,
+  queryClassification,
+  expandedIntentGroup,
+  responseTimeMs,
+  assistantIntro,
+  assistantAdditional,
+  showGuidanceDetails,
+  availableSources,
+  availableFormats,
+  preparedResults,
+  resultsSection,
+  getIntentGroupKey,
+  normalizeWhitespace,
+});
+
+const safeAssistantAdditional = useSafeHtml(assistantAdditional);
+const hasAssistantAdditional = computed(() => Boolean((safeAssistantAdditional.value || "").trim()));
+
+const activeFiltersCount = computed(() => {
+  let count = 0;
+  if (selectedSource.value !== "all") count += 1;
+  count += selectedFormats.value.length;
+  if (sortBy.value !== "relevance") count += 1;
+  return count;
+});
+
+const clearFilters = () => {
+  selectedSource.value = "all";
+  selectedFormats.value = [];
+  sortBy.value = "relevance";
+};
+
+const activeFilterChips = computed(() => {
+  const sortLabelMap = {
+    relevance: "Relevance",
+    modified_desc: "Date (newest first)",
+    modified_asc: "Date (oldest first)",
+  };
+
+  const chips = [];
+  if (selectedSource.value !== "all") chips.push({ key: "source", label: `Source: ${selectedSource.value}` });
+  selectedFormats.value.forEach((f) => chips.push({ key: `format-${f}`, label: `Format: ${f}` }));
+  if (sortBy.value !== "relevance") {
+    chips.push({ key: "sort", label: `Sort: ${sortLabelMap[sortBy.value] || sortBy.value}` });
+  }
+  return chips;
+});
+
+const isIntentGroupOpen = (groupKey) => expandedIntentGroup.value === groupKey;
+
+const toggleIntentGroup = (groupKey) => {
+  expandedIntentGroup.value = expandedIntentGroup.value === groupKey ? "" : groupKey;
+};
+
+watch(filteredIntentGroups, (groups) => {
+  if (queryClassification.value !== "intent") return;
+  const exists = groups.some((group) => group._groupKey === expandedIntentGroup.value);
+  if (!exists) {
+    expandedIntentGroup.value = groups.length > 0 ? groups[0]._groupKey : "";
+  }
+});
+
+const onSubmit = async () => {
+  await runSearch();
+};
+
+const applyIntentSuggestion = async (suggestedQuery) => {
+  const next = (suggestedQuery || "").trim();
+  if (!next) return;
+  query.value = next;
+  await onSubmit();
+};
+
+const applyExampleQuery = async (value) => {
+  query.value = value;
+  await onSubmit();
+};
+
+watch([query, selectedSource, selectedFormats, sortBy], () => {
+  const params = new URLSearchParams(window.location.search);
+  if (query.value) params.set("q", query.value);
+  else params.delete("q");
+  if (selectedSource.value !== "all") params.set("source", selectedSource.value);
+  else params.delete("source");
+  if (selectedFormats.value.length > 0) params.set("formats", selectedFormats.value.join(","));
+  else params.delete("formats");
+  if (sortBy.value !== "relevance") params.set("sort", sortBy.value);
+  else params.delete("sort");
+  const next = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+  window.history.replaceState({}, "", next);
+});
+
+onMounted(async () => {
+  const params = new URLSearchParams(window.location.search);
+  query.value = params.get("q") || "";
+  selectedSource.value = params.get("source") || "all";
+  selectedFormats.value = (params.get("formats") || "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+  sortBy.value = params.get("sort") || "relevance";
+  if (query.value) await onSubmit();
+});
 </script>
 
 <template>
-  <main class="min-h-screen">
-    <div class="relative min-h-screen overflow-hidden bg-linear-to-br from-slate-900 via-slate-800 to-slate-900">
-      <!-- Glow blobs -->
-      <div class="absolute inset-0 opacity-30 pointer-events-none">
-        <div class="absolute top-1/4 left-1/4 w-96 h-96 bg-blue-500 rounded-full blur-[128px] animate-pulse"></div>
-        <div
-          class="absolute bottom-1/4 right-1/4 w-96 h-96 bg-indigo-500 rounded-full blur-[128px] animate-pulse delay-1000">
-        </div>
-      </div>
-
-      <!-- Content -->
-      <div class="relative z-10 min-h-screen flex items-center justify-center px-4 py-16">
-        <div class="w-full max-w-4xl">
-          <div class="flex flex-col items-center text-center gap-8 md:gap-10">
-            <!-- Badge -->
-            <div
-              class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 backdrop-blur-sm border border-white/10">
-              <Sparkles class="w-4 h-4 text-blue-400" />
-              <span class="text-sm text-slate-300">Search across data spaces</span>
-            </div>
-            <!-- Title -->
-            <h1 class="text-4xl md:text-6xl font-bold text-white tracking-tight">
-              <img src="@/assets/logo.png" alt="Clio Logo" class="inline-block w-3/4 h-full mr-3 -mt-2" />
-            </h1>
-            <h2 class="text-2xl md:text-3xl font-semibold text-white tracking-tight">
-              Your Gateway to the data space universe
-            </h2>
-
-            <!-- Subtitle -->
-            <p class="text-lg md:text-xl text-slate-400 max-w-2xl leading-relaxed">
-              One place for dataset discovery across multiple data spaces. Find, explore, and access datasets from
-              various sources with ease.
-            </p>
-
-            <!-- Search -->
-            <form class="w-full max-w-2xl" @submit.prevent="onSubmit">
-              <div class="relative group">
-                <div
-                  class="absolute -inset-1 bg-linear-to-r from-blue-500 to-indigo-500 rounded-2xl opacity-50 group-hover:opacity-75 blur transition duration-300">
-                </div>
-
-                <div class="relative flex items-center bg-white rounded-xl shadow-2xl h-14 md:h-16">
-                  <Search class="absolute left-5 w-5 h-5 text-slate-400" />
-
-                  <input type="text" v-model="query"
-                    class="w-full h-full pl-14 pr-28 md:pr-32 text-base md:text-lg bg-transparent border-0 focus:outline-none focus:ring-0 placeholder:text-slate-400 rounded-xl"
-                    placeholder="Search datasets, topics, or keywords..." />
-
-                  <button
-                    class="absolute right-2 h-10 md:h-12 px-5 md:px-6 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium transition hover:cursor-pointer flex items-center justify-centers"
-                    :disabled="loading || !query.trim()" type="submit">
-                    Search
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    </div>
-  </main>
+  <SearchHero
+    v-model="query"
+    :loading="loading"
+    @submit="onSubmit"
+  />
 
   <section ref="resultsSection" class="max-w-7xl mx-auto px-4 py-8">
+    <div class="mb-4 flex items-center justify-between gap-3 lg:hidden">
+      <button
+        type="button"
+        class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50"
+        @click="showMobileFilters = true"
+      >
+        <SlidersHorizontal class="h-4 w-4" />
+        Filters
+        <span v-if="activeFiltersCount > 0" class="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
+          {{ activeFiltersCount }}
+        </span>
+      </button>
+      <button
+        v-if="activeFiltersCount > 0"
+        type="button"
+        class="text-sm font-medium text-blue-600 hover:text-blue-700"
+        @click="clearFilters"
+      >
+        Clear filters
+      </button>
+    </div>
+
     <div class="flex gap-8">
       <div class="hidden lg:block w-72 shrink-0">
         <div class="sticky top-8">
-          <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-            <div class="flex items-center justify-between mb-6">
-              <div class="flex items-center gap-2"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
-                  viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                  stroke-linejoin="round" class="lucide lucide-filter w-5 h-5 text-slate-600">
-                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
-                </svg>
-                <h3 class="font-semibold text-slate-900">Filters</h3>
-              </div>
-            </div>
-            <div class="space-y-6">
-              <div><label class="text-sm font-medium text-slate-700 mb-2 block">Sort by</label>
-                <select v-model="sortBy" class="w-full border border-slate-200 rounded-md px-3 py-2 shadow-sm sm:text-sm">
-                  <option class="text-sm font-medium text-slate-700 mb-2 block" value="relevance" selected>Relevance</option>
-                  <option value="modified_desc">Last Modified (Newest)</option>
-                  <option value="modified_asc">Last Modified (Oldest)</option>
-                </select>
-              
-              </div>
-              <div>
-                <label class="text-sm font-medium text-slate-700 mb-2 block">Data spaces</label>
-                <select v-model="selectedSource" class="w-full border border-slate-200 rounded-md px-3 py-2 shadow-sm sm:text-sm">
-                  <option value="all" selected>All</option>
-                  <option v-for="source in availableSources" :key="source" :value="source">{{ source }}</option>
-                </select>
-              </div>
-              <div v-if="availableFormats.length > 0"><span>File Format</span>
-                <div class="flex flex-wrap gap-3">
-      <!-- Dynamic options -->
-      <label
-        v-for="format in availableFormats"
-        :key="format"
-        class="flex items-center gap-2 text-slate-200 text-sm cursor-pointer"
-      >
-        <input
-          type="checkbox"
-          name="source"
-          :value="format"
-          v-model="selectedFormats"
-        />
-        {{ format }}
-      </label>
-    </div>
-
-              </div>
-            </div>
-          </div>
+          <SearchFiltersPanel
+            :active-filters-count="activeFiltersCount"
+            :sort-by="sortBy"
+            :selected-source="selectedSource"
+            :selected-formats="selectedFormats"
+            :available-sources="availableSources"
+            :available-formats="availableFormats"
+            @update:sort-by="sortBy = $event"
+            @update:selected-source="selectedSource = $event"
+            @update:selected-formats="selectedFormats = $event"
+            @clear="clearFilters"
+          />
         </div>
       </div>
+
       <div class="flex-1 min-w-0 space-y-2">
-        <ResultCard v-if="!loading" :result="value" v-for="value in filteredResults"/>
-        <div v-if="loading" class="text-center text-slate-500 py-20">
-         <Loading />
+        <div
+          v-if="showAssistantResponse"
+          class="mb-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm md:px-6"
+        >
+          <div class="flex items-center gap-3">
+            <span class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+              <Bot class="h-5 w-5" />
+            </span>
+            <h3 class="text-xl font-semibold text-slate-900">Assistant Response</h3>
+          </div>
+          <p class="mt-4 text-base leading-7 text-slate-700">
+            {{ assistantResponseText }}
+          </p>
+
+          <button
+            v-if="hasAssistantAdditional"
+            type="button"
+            class="mt-3 text-xs font-medium text-blue-700 hover:text-blue-800"
+            @click="showGuidanceDetails = !showGuidanceDetails"
+          >
+            {{ showGuidanceDetails ? "Hide details" : "Show details" }}
+          </button>
+          <div
+            v-if="hasAssistantAdditional && showGuidanceDetails"
+            class="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700"
+            v-html="safeAssistantAdditional"
+          ></div>
         </div>
-        <div v-if="!loading && filteredResults.length === 0" class="text-center text-slate-500 py-20">
-          No results found. Try a different query.
+
+        <div
+          v-if="!loading && !error && query"
+          class="mb-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
+        >
+          <p class="text-sm text-slate-700">
+            <span class="font-semibold text-slate-900">{{ resultCount }}</span> results for
+            <span class="font-semibold text-blue-700">"{{ query }}"</span>
+            <span v-if="responseTimeMs" class="text-slate-500">in {{ responseTimeMs }} ms</span>
+          </p>
+          <div v-if="activeFilterChips.length > 0" class="mt-3 flex flex-wrap gap-2">
+            <span
+              v-for="chip in activeFilterChips"
+              :key="chip.key"
+              class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700"
+            >
+              {{ chip.label }}
+            </span>
+          </div>
+        </div>
+
+        <template v-if="!loading && queryClassification === 'intent'">
+          <div
+            v-for="group in filteredIntentGroups"
+            :key="group._groupKey"
+            class="mb-4 rounded-xl border border-slate-200 bg-white"
+          >
+            <button
+              type="button"
+              class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 hover:cursor-pointer rounded-xl"
+              @click="toggleIntentGroup(group._groupKey)"
+            >
+              <div class="min-w-0">
+                <h3 class="text-base font-semibold text-slate-900">{{ group.title || group.query }}</h3>
+                <p v-if="group.description" class="text-sm text-slate-600 truncate">{{ group.description }}</p>
+              </div>
+              <div class="shrink-0 flex items-center gap-2">
+                <button
+                  type="button"
+                  class="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                  @click.stop="applyIntentSuggestion(group.query)"
+                >
+                  Use this query
+                </button>
+                <span class="inline-flex items-center rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">
+                  {{ group.resultados.hits.length }} results
+                </span>
+                <ChevronDown v-if="isIntentGroupOpen(group._groupKey)" class="w-4 h-4 text-slate-500" />
+                <ChevronRight v-else class="w-4 h-4 text-slate-500" />
+              </div>
+            </button>
+            <div v-if="isIntentGroupOpen(group._groupKey)" class="space-y-2 px-4 pb-4">
+              <ResultCard
+                v-for="value in group.resultados.hits"
+                :key="value.id"
+                :result="value"
+              />
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="!loading">
+          <ResultCard
+            v-for="value in filteredResults"
+            :key="value.id"
+            :result="value"
+          />
+        </template>
+
+        <div v-if="loading" class="space-y-3 py-4">
+          <div
+            v-for="n in 4"
+            :key="`skeleton-${n}`"
+            class="animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
+          >
+            <div class="mb-3 h-4 w-24 rounded bg-slate-200"></div>
+            <div class="mb-2 h-5 w-3/4 rounded bg-slate-200"></div>
+            <div class="mb-2 h-4 w-full rounded bg-slate-100"></div>
+            <div class="h-4 w-2/3 rounded bg-slate-100"></div>
+          </div>
+        </div>
+
+        <div v-if="error && !loading" class="text-center text-red-500 py-6">
+          {{ error }}
+        </div>
+
+        <div v-if="!loading && query && !hasAnyResults" class="rounded-2xl border border-slate-200 bg-white px-6 py-8 text-center">
+          <p class="text-lg font-semibold text-slate-900">No matching datasets found</p>
+          <p class="mt-2 text-sm text-slate-600">
+            Try broader terms, fewer filters, or one of these example queries.
+          </p>
+          <div class="mt-4 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              @click="applyExampleQuery('soil quality by region')"
+            >
+              soil quality by region
+            </button>
+            <button
+              type="button"
+              class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              @click="applyExampleQuery('crop production trends')"
+            >
+              crop production trends
+            </button>
+            <button
+              type="button"
+              class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              @click="applyExampleQuery('water consumption datasets')"
+            >
+              water consumption datasets
+            </button>
+          </div>
         </div>
       </div>
     </div>
   </section>
+
+  <MobileFiltersDrawer
+    v-model:show="showMobileFilters"
+    :sort-by="sortBy"
+    :selected-source="selectedSource"
+    :selected-formats="selectedFormats"
+    :available-sources="availableSources"
+    :available-formats="availableFormats"
+    @update:sort-by="sortBy = $event"
+    @update:selected-source="selectedSource = $event"
+    @update:selected-formats="selectedFormats = $event"
+    @clear="clearFilters"
+  />
 </template>
-
-
-<script>
-import { ref, computed } from 'vue';
-const results = ref([]);
-const availableSources = ref([]);
-const availableFormats = ref([]);
-const query = ref("")
-const loading = ref(false)
-const error = ref(null)
-const resultsSection = ref(null)
-const selectedSource = ref("all")
-const selectedFormats = ref([])
-const sortBy = ref("relevance")
-
-
-const filteredResults = computed(() => {
-  const filtered = results.value.filter(result => {
-    const sourceFilter =
-      selectedSource.value === "all" ||
-      result.data_space === selectedSource.value
-
-    const formatFilter =
-      selectedFormats.value.length === 0 ||
-      selectedFormats.value.includes(result.content_type)
-
-    return sourceFilter && formatFilter
-  })
-
-  if (sortBy.value === "modified_desc") {
-    filtered.sort((a, b) => new Date(b.modified) - new Date(a.modified));
-  } else if (sortBy.value === "modified_asc") {
-    filtered.sort((a, b) => new Date(a.modified) - new Date(b.modified));
-  }
-
-  return filtered;
-})
-
-
-const onSubmit = async () => {
-
-  if (!query.value.trim()) return;
-
-  loading.value = true
-  error.value = null
-  results.value = []
-  selectedSource.value = "all"
-  selectedFormats.value = []
-
-  resultsSection.value?.scrollIntoView({ behavior: "smooth", block: "start" })
-
-  // Placeholder for API call
-  const response = await fetch(`/api/search?q=${encodeURIComponent(query.value)}`);
-  const data = await response.json();
-  results.value = data['hits'];
-  loading.value = false
-
-    // Extrae valores únicos para el select
-  availableSources.value = Array.from(new Set(results.value.map(r => r.data_space).filter(Boolean)));
-  availableFormats.value = Array.from(new Set(results.value.map(r => r.content_type).filter(Boolean)));
-
-};
-</script>

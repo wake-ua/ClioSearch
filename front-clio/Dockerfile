@@ -1,4 +1,7 @@
-FROM node:20-alpine AS build
+ARG NODE_IMAGE=node:20.18-alpine3.20
+ARG NGINX_IMAGE=nginx:1.27.3-alpine
+
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 
 COPY package*.json ./
@@ -7,7 +10,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginx:alpine
+FROM ${NGINX_IMAGE}
 COPY --from=build /app/dist /usr/share/nginx/html
 
 # Nginx config (SPA)
