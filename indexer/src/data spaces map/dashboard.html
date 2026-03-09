@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>European Data Spaces · Observatory</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      --bg:       #07101F;
+      --surface:  #0D1B2E;
+      --surface2: #132338;
+      --border:   #1C2E44;
+      --blue:     #3B82F6;
+      --blue2:    #60A5FA;
+      --green:    #10B981;
+      --orange:   #F59E0B;
+      --red:      #EF4444;
+      --purple:   #8B5CF6;
+      --text:     #E2E8F0;
+      --muted:    #64748B;
+      --dim:      #94A3B8;
+      --accent:   #0EA5E9;
+    }
+
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Sans', sans-serif;
+      font-size: 14px;
+      overflow-x: hidden;
+    }
+
+    /* ── HEADER ─────────────────────────── */
+    .header {
+      position: sticky; top: 0; z-index: 2000;
+      height: 58px;
+      background: linear-gradient(90deg, #0A1526 0%, #0D2040 100%);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 1.6rem;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .brand-icon {
+      width: 34px; height: 34px;
+      background: linear-gradient(135deg, var(--blue) 0%, var(--accent) 100%);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 17px;
+    }
+
+    .brand-text h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: 1rem; font-weight: 800;
+      color: #F0F6FF; line-height: 1.1;
+    }
+
+    .brand-text p {
+      font-size: 0.68rem; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.08em;
+    }
+
+    .kpi-strip {
+      display: flex; gap: 0; align-items: stretch;
+    }
+
+    .kpi-pill {
+      padding: 0 1.1rem;
+      border-left: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      justify-content: center; align-items: center;
+    }
+
+    .kpi-val {
+      font-family: 'Syne', sans-serif;
+      font-size: 1.25rem; font-weight: 800;
+      line-height: 1;
+      color: var(--blue2);
+    }
+
+    .kpi-lbl {
+      font-size: 0.62rem; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.07em;
+      margin-top: 2px;
+    }
+
+    /* ── UPLOAD ─────────────────────────── */
+    #upload-screen {
+      min-height: calc(100vh - 58px);
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 1.5rem;
+      padding: 2rem;
+    }
+
+    .upload-zone {
+      border: 2px dashed var(--border);
+      border-radius: 16px;
+      background: var(--surface);
+      padding: 3rem 4rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      max-width: 440px; width: 100%;
+    }
+
+    .upload-zone:hover, .upload-zone.over {
+      border-color: var(--blue);
+      background: #0E1E34;
+    }
+
+    .upload-zone .icon { font-size: 2.8rem; margin-bottom: 0.8rem; }
+
+    .upload-zone h2 {
+      font-family: 'Syne', sans-serif;
+      font-size: 1.25rem; font-weight: 700;
+      margin-bottom: 0.4rem;
+    }
+
+    .upload-zone p { color: var(--muted); font-size: 0.87rem; line-height: 1.5; }
+
+    .upload-zone .upload-btn {
+      margin-top: 1.4rem;
+      display: inline-block;
+      padding: 0.55rem 1.4rem;
+      background: var(--blue);
+      color: #fff; border: none;
+      border-radius: 7px;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.87rem; font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .upload-zone .upload-btn:hover { background: #2563EB; }
+
+    #file-input { display: none; }
+
+    /* ── MAIN ───────────────────────────── */
+    #main-content { display: none; }
+
+    /* TABS */
+    .tabs {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center;
+      padding: 0 1.6rem;
+      gap: 0;
+    }
+
+    .tab-btn {
+      padding: 0.75rem 1.2rem;
+      border: none; background: none;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.85rem; font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition: color 0.2s, border-color 0.2s;
+      display: flex; align-items: center; gap: 0.4rem;
+    }
+
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--blue2); border-bottom-color: var(--blue2); }
+
+    /* FILTERS */
+    .filters {
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      padding: 0.55rem 1.6rem;
+      display: flex; align-items: center; gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .fl { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); white-space: nowrap; }
+
+    .fi, .fs {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 0.35rem 0.7rem;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.82rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .fi:focus, .fs:focus { border-color: var(--blue); }
+    .fi { min-width: 180px; }
+    .fs { min-width: 140px; cursor: pointer; }
+
+    .clear-btn {
+      padding: 0.35rem 0.8rem;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 6px;
+      cursor: pointer; font-size: 0.78rem;
+      transition: all 0.15s;
+    }
+    .clear-btn:hover { border-color: var(--red); color: var(--red); }
+
+    .result-count {
+      margin-left: auto; font-size: 0.78rem; color: var(--muted);
+      white-space: nowrap;
+    }
+    .result-count b { color: var(--blue2); }
+
+    /* ── TAB PANELS ─────────────────────── */
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* MAP TAB */
+    #map-panel {
+      display: none;
+      height: calc(100vh - 130px);
+    }
+    #map-panel.active { display: grid; grid-template-columns: 1fr 290px; }
+
+    #map { height: 100%; }
+
+    /* MAP SIDEBAR */
+    .map-sidebar {
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    .ms-section {
+      padding: 1rem 1.1rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .ms-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 0.65rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.12em;
+      color: var(--muted); margin-bottom: 0.8rem;
+    }
+
+    .legend-row {
+      display: flex; align-items: center; gap: 0.55rem;
+      margin-bottom: 0.45rem; font-size: 0.8rem; color: var(--dim);
+    }
+
+    .legend-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%; flex-shrink: 0;
+    }
+
+    .bar-item {
+      display: flex; align-items: center;
+      gap: 0.45rem; margin-bottom: 0.5rem;
+    }
+
+    .bar-name {
+      font-size: 0.73rem; color: var(--dim);
+      min-width: 100px; max-width: 100px;
+      white-space: nowrap; overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bar-track {
+      flex: 1; height: 3px;
+      background: var(--border); border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%; border-radius: 2px;
+      background: var(--blue);
+      transition: width 0.6s ease;
+    }
+
+    .bar-n {
+      font-size: 0.7rem; color: var(--muted);
+      min-width: 22px; text-align: right;
+    }
+
+    .chart-wrap { position: relative; height: 170px; }
+
+    /* STAGE BADGES */
+    .stage-grid {
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+    }
+
+    .stage-card {
+      background: var(--surface2);
+      border-radius: 8px;
+      padding: 0.6rem 0.7rem;
+      border: 1px solid var(--border);
+    }
+
+    .stage-card-val {
+      font-family: 'Syne', sans-serif;
+      font-size: 1.3rem; font-weight: 800;
+      line-height: 1;
+    }
+
+    .stage-card-lbl {
+      font-size: 0.65rem; color: var(--muted);
+      margin-top: 3px;
+    }
+
+    /* ── TABLE TAB ──────────────────────── */
+    #table-panel {
+      display: none;
+      padding: 0;
+    }
+    #table-panel.active { display: block; }
+
+    .table-wrap {
+      overflow-x: auto;
+      max-height: calc(100vh - 165px);
+      overflow-y: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    thead th {
+      background: var(--surface2);
+      color: var(--muted);
+      font-size: 0.65rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      padding: 0.65rem 0.9rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 10;
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    thead th:hover { color: var(--blue2); }
+    thead th.sorted-asc::after { content: ' ↑'; }
+    thead th.sorted-desc::after { content: ' ↓'; }
+
+    tbody tr {
+      border-bottom: 1px solid #111E30;
+      transition: background 0.1s;
+    }
+
+    tbody tr:hover { background: var(--surface2); }
+
+    tbody td {
+      padding: 0.6rem 0.9rem;
+      vertical-align: middle;
+      max-width: 240px;
+    }
+
+    td.name-col {
+      font-weight: 600; color: #D0E4FF;
+      max-width: 200px;
+    }
+
+    td.name-col a {
+      color: var(--blue2); text-decoration: none;
+    }
+    td.name-col a:hover { text-decoration: underline; }
+
+    td.desc-col {
+      color: var(--dim); font-size: 0.77rem;
+      max-width: 280px;
+      white-space: nowrap; overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 0.68rem; font-weight: 500;
+      white-space: nowrap;
+      max-width: 200px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tag-stage-operational    { background:#064E3B; color:#6EE7B7; }
+    .tag-stage-implementation { background:#1E3A5F; color:#93C5FD; }
+    .tag-stage-preparatory    { background:#312E81; color:#C4B5FD; }
+    .tag-stage-exploratory    { background:#451A03; color:#FCD34D; }
+    .tag-stage-default        { background:var(--surface2); color:var(--dim); }
+
+    .tag-status-operativo     { background:#064E3B; color:#6EE7B7; }
+    .tag-status-endesarrollo  { background:#1E1F3A; color:#A5B4FC; }
+    .tag-status-proxoperativo { background:#3B2200; color:#FCD34D; }
+    .tag-status-default       { background:var(--surface2); color:var(--dim); }
+
+    .loc-tag {
+      font-size: 0.73rem; color: var(--dim);
+      white-space: nowrap; overflow: hidden;
+      text-overflow: ellipsis; max-width: 160px;
+      display: block;
+    }
+
+    .no-rows {
+      text-align: center;
+      padding: 3rem;
+      color: var(--muted);
+    }
+
+    /* ── DASHBOARD TAB ──────────────────── */
+    #dashboard-panel {
+      display: none;
+      padding: 1.5rem;
+    }
+    #dashboard-panel.active { display: grid; }
+
+    .dash-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1rem;
+    }
+
+    .dash-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.2rem;
+    }
+
+    .dash-card-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 0.72rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.1em;
+      color: var(--muted); margin-bottom: 1rem;
+    }
+
+    .dash-chart-wrap { position: relative; height: 220px; }
+
+    /* LEAFLET POPUP OVERRIDE */
+    .leaflet-popup-content-wrapper {
+      background: #0D1B2E !important;
+      border: 1px solid #1C2E44 !important;
+      border-radius: 10px !important;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5) !important;
+    }
+
+    .leaflet-popup-tip { background: #0D1B2E !important; }
+    .leaflet-popup-close-button { color: #64748B !important; }
+    .leaflet-popup-close-button:hover { color: #E2E8F0 !important; }
+
+    .popup-name {
+      font-family: 'Syne', sans-serif;
+      font-size: 0.95rem; font-weight: 700;
+      color: #E2E8F0; margin-bottom: 0.5rem;
+      line-height: 1.3;
+    }
+
+    .popup-row {
+      display: flex; gap: 0.4rem;
+      align-items: flex-start;
+      font-size: 0.78rem; color: #94A3B8;
+      margin-bottom: 0.3rem;
+    }
+
+    .popup-row .icon { flex-shrink: 0; }
+
+    .popup-link {
+      display: inline-block;
+      margin-top: 0.55rem;
+      font-size: 0.78rem;
+      color: #60A5FA;
+      text-decoration: none;
+    }
+    .popup-link:hover { text-decoration: underline; }
+
+    /* Cluster overrides */
+    .marker-cluster-small, .marker-cluster-medium, .marker-cluster-large {
+      background-color: rgba(59,130,246,0.25) !important;
+    }
+    .marker-cluster-small div, .marker-cluster-medium div, .marker-cluster-large div {
+      background-color: rgba(59,130,246,0.6) !important;
+      color: #fff !important;
+      font-family: 'Syne', sans-serif !important;
+      font-weight: 700 !important;
+      font-size: 12px !important;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+    @media (max-width: 768px) {
+      #map-panel { grid-template-columns: 1fr !important; }
+      .map-sidebar { display: none; }
+      .kpi-strip { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="header">
+  <div class="brand">
+    <div class="brand-icon">🌐</div>
+    <div class="brand-text">
+      <h1>Data Spaces Observatory</h1>
+      <p>European Data Initiatives</p>
+    </div>
+  </div>
+  <div class="kpi-strip">
+    <div class="kpi-pill">
+      <span class="kpi-val" id="kpi-total">—</span>
+      <span class="kpi-lbl">Iniciativas</span>
+    </div>
+    <div class="kpi-pill">
+      <span class="kpi-val" id="kpi-spain">—</span>
+      <span class="kpi-lbl">España</span>
+    </div>
+    <div class="kpi-pill">
+      <span class="kpi-val" id="kpi-europe">—</span>
+      <span class="kpi-lbl">Europa</span>
+    </div>
+    <div class="kpi-pill">
+      <span class="kpi-val" id="kpi-operational">—</span>
+      <span class="kpi-lbl">Operativos</span>
+    </div>
+  </div>
+</header>
+
+<!-- UPLOAD -->
+<div id="upload-screen">
+  <div class="upload-zone" id="drop-zone">
+    <div class="icon">📂</div>
+    <h2>Carga tu fichero CSV</h2>
+    <p>Arrastra y suelta tu <strong>data_spaces_unified.csv</strong> aquí,<br>o haz clic para seleccionarlo</p>
+    <button class="upload-btn" onclick="document.getElementById('file-input').click()">Seleccionar archivo</button>
+  </div>
+  <input type="file" id="file-input" accept=".csv">
+</div>
+
+<!-- MAIN CONTENT -->
+<div id="main-content">
+
+  <!-- TABS -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('map')" id="tab-map">🗺️ Mapa</button>
+    <button class="tab-btn" onclick="switchTab('table')" id="tab-table">📋 Tabla</button>
+    <button class="tab-btn" onclick="switchTab('dashboard')" id="tab-dashboard">📊 Dashboard</button>
+  </div>
+
+  <!-- FILTERS -->
+  <div class="filters">
+    <span class="fl">Filtrar:</span>
+    <input  class="fi" id="f-search"  type="text" placeholder="Buscar por nombre, sector…">
+    <select class="fs" id="f-sector"  onchange="applyFilters()"><option value="">Todos los sectores</option></select>
+    <select class="fs" id="f-stage"   onchange="applyFilters()"><option value="">Todas las etapas</option></select>
+    <select class="fs" id="f-status"  onchange="applyFilters()"><option value="">Todos los estados</option></select>
+    <select class="fs" id="f-origin"  onchange="applyFilters()">
+      <option value="">Todos los orígenes</option>
+      <option value="spain">🇪🇸 España (CCAA)</option>
+      <option value="europe">🇪🇺 Europa</option>
+    </select>
+    <button class="clear-btn" onclick="clearFilters()">✕ Limpiar</button>
+    <span class="result-count">Mostrando <b id="count-showing">—</b> de <b id="count-total">—</b></span>
+  </div>
+
+  <!-- MAP PANEL -->
+  <div id="map-panel" class="active">
+    <div id="map"></div>
+    <div class="map-sidebar" id="map-sidebar">
+      <!-- legend -->
+      <div class="ms-section">
+        <div class="ms-title">Leyenda</div>
+        <div class="legend-row"><span class="legend-dot" style="background:#F97316"></span>España (por CCAA)</div>
+        <div class="legend-row"><span class="legend-dot" style="background:#3B82F6"></span>Europa (por país)</div>
+        <div class="legend-row"><span class="legend-dot" style="background:#6B7280"></span>Sin ubicación</div>
+      </div>
+      <!-- stages -->
+      <div class="ms-section">
+        <div class="ms-title">Etapa de desarrollo</div>
+        <div class="stage-grid" id="stage-grid"></div>
+      </div>
+      <!-- sectors -->
+      <div class="ms-section">
+        <div class="ms-title">Top sectores</div>
+        <div id="sector-bars"></div>
+      </div>
+      <!-- geo focus -->
+      <div class="ms-section">
+        <div class="ms-title">Alcance geográfico</div>
+        <div class="chart-wrap"><canvas id="geo-chart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABLE PANEL -->
+  <div id="table-panel">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th onclick="sortTable('name')" id="th-name">Nombre</th>
+            <th onclick="sortTable('sector')" id="th-sector">Sector</th>
+            <th onclick="sortTable('development_stage')" id="th-development_stage">Etapa</th>
+            <th onclick="sortTable('status')" id="th-status">Estado</th>
+            <th>Ubicación</th>
+            <th onclick="sortTable('geographical_focus')" id="th-geographical_focus">Alcance</th>
+            <th>Promotor</th>
+            <th>Web</th>
+          </tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- DASHBOARD PANEL -->
+  <div id="dashboard-panel">
+    <div class="dash-grid">
+      <div class="dash-card">
+        <div class="dash-card-title">Distribución por Etapa</div>
+        <div class="dash-chart-wrap"><canvas id="stage-chart"></canvas></div>
+      </div>
+      <div class="dash-card">
+        <div class="dash-card-title">Top 10 Sectores</div>
+        <div class="dash-chart-wrap"><canvas id="sector-chart"></canvas></div>
+      </div>
+      <div class="dash-card">
+        <div class="dash-card-title">Estado (Iniciativas Españolas)</div>
+        <div class="dash-chart-wrap"><canvas id="status-chart"></canvas></div>
+      </div>
+      <div class="dash-card">
+        <div class="dash-card-title">Alcance Geográfico</div>
+        <div class="dash-chart-wrap"><canvas id="geo-chart-dash"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /main-content -->
+
+<script>
+/* ─── DATA ──────────────────────────────────────────── */
+const CCAA_COORDS = {
+  'ANDALUCÍA':               [37.5, -4.5],
+  'ARAGÓN':                  [41.5, -0.9],
+  'CANARIAS':                [28.1, -15.4],
+  'CANTABRIA':               [43.2, -4.0],
+  'CASTILLA Y LEÓN':         [41.7, -4.7],
+  'CASTILLA-LA MANCHA':      [39.5, -3.0],
+  'CATALUÑA':                [41.8,  1.8],
+  'COMUNIDAD DE MADRID':     [40.4, -3.7],
+  'COMUNIDAD FORAL DE NAVARRA': [42.7, -1.6],
+  'COMUNIDAD VALENCIANA':    [39.5, -0.6],
+  'EXTREMADURA':             [39.1, -6.2],
+  'GALICIA':                 [42.7, -8.0],
+  'ISLAS BALEARES':          [39.5,  3.0],
+  'LA RIOJA':                [42.3, -2.5],
+  'PAÍS VASCO':              [43.0, -2.5],
+  'PRINCIPADO DE ASTURIAS':  [43.3, -6.0],
+  'REGIÓN DE MURCIA':        [38.0, -1.5],
+};
+
+const COUNTRY_COORDS = {
+  'spain':                [40.4,  -3.7],
+  'france':               [46.5,   2.0],
+  'germany':              [51.2,  10.4],
+  'italy':                [42.8,  12.8],
+  'netherlands':          [52.1,   5.3],
+  'belgium':              [50.5,   4.5],
+  'portugal':             [39.4,  -8.2],
+  'sweden':               [62.0,  15.0],
+  'norway':               [64.0,  10.0],
+  'denmark':              [56.0,  10.0],
+  'finland':              [64.0,  26.0],
+  'poland':               [52.0,  20.0],
+  'czech republic':       [49.8,  15.5],
+  'czechia':              [49.8,  15.5],
+  'austria':              [47.5,  14.5],
+  'switzerland':          [47.0,   8.2],
+  'greece':               [39.0,  22.0],
+  'romania':              [45.9,  24.9],
+  'hungary':              [47.2,  19.4],
+  'slovakia':             [48.7,  19.7],
+  'bulgaria':             [42.7,  25.5],
+  'croatia':              [45.1,  15.2],
+  'estonia':              [58.6,  25.0],
+  'latvia':               [56.9,  24.6],
+  'lithuania':            [55.9,  23.9],
+  'luxembourg':           [49.8,   6.1],
+  'ireland':              [53.4,  -8.2],
+  'slovenia':             [46.2,  14.9],
+  'united kingdom':       [54.0,  -2.0],
+  'uk':                   [54.0,  -2.0],
+  'cyprus':               [35.2,  33.4],
+  'malta':                [35.9,  14.5],
+  'ukraine':              [49.0,  32.0],
+  'turkey':               [39.0,  35.0],
+  'serbia':               [44.0,  21.0],
+  'albania':              [41.0,  20.1],
+  'north macedonia':      [41.6,  21.7],
+  'bosnia and herzegovina':[44.0, 17.5],
+  'kosovo':               [42.6,  20.9],
+  'montenegro':           [42.7,  19.4],
+  'moldova':              [47.4,  28.4],
+  'georgia':              [42.3,  43.4],
+  'israel':               [31.5,  35.0],
+  'morocco':              [32.0,  -5.5],
+  'iceland':              [65.0, -18.0],
+  'liechtenstein':        [47.1,   9.5],
+  'andorra':              [42.5,   1.5],
+  'latvia':               [56.9,  24.6],
+};
+
+const SECTOR_NORM = {
+  'salud': 'Salud / Health',
+  'health': 'Salud / Health',
+  'movilidad sostenible': 'Movilidad / Mobility',
+  'mobility': 'Movilidad / Mobility',
+  'agroalimentario': 'Agroalimentario / Agrifood',
+  'agriculture / agrifood': 'Agroalimentario / Agrifood',
+  'agriculture': 'Agroalimentario / Agrifood',
+  'agrifood': 'Agroalimentario / Agrifood',
+  'agroalimentario | agriculture / agrifood': 'Agroalimentario / Agrifood',
+  'industria': 'Industria / Manufacturing',
+  'manufacturing / industry 4.0': 'Industria / Manufacturing',
+  'turismo': 'Turismo / Tourism',
+  'tourism': 'Turismo / Tourism',
+  'smart cities': 'Smart Cities',
+  'energy': 'Energía / Energy',
+  'energía': 'Energía / Energy',
+  'logistics': 'Logística / Logistics',
+  'green deal / circular economy': 'Green Deal',
+  'other': 'Otros / Other',
+  'otros': 'Otros / Other',
+  'tic': 'TIC / Digital',
+  'fintech': 'Finanzas / Fintech',
+  'finance': 'Finanzas / Fintech',
+  'space': 'Espacio / Space',
+  'espacio': 'Espacio / Space',
+};
+
+function normSector(s) {
+  if (!s) return 'Sin sector';
+  const k = s.trim().toLowerCase();
+  return SECTOR_NORM[k] || s.trim();
+}
+
+function getCoords(row) {
+  if (row.ccaa && row.ccaa.trim()) {
+    const key = row.ccaa.trim().toUpperCase();
+    if (CCAA_COORDS[key]) return { coords: CCAA_COORDS[key], type: 'ccaa' };
+  }
+  if (row.countries && row.countries.trim()) {
+    const list = row.countries.split(/[;,]/).map(c => c.trim().toLowerCase());
+    for (const c of list) {
+      if (COUNTRY_COORDS[c]) return { coords: COUNTRY_COORDS[c], type: 'country' };
+    }
+  }
+  return null;
+}
+
+/* ─── STATE ─────────────────────────────────────────── */
+let allRows = [];
+let filteredRows = [];
+let map, clusterGroup;
+let sortCol = null, sortDir = 1;
+let geoChart, stageChart, sectorChart, statusChart, geoChartDash;
+
+/* ─── UPLOAD ─────────────────────────────────────────── */
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('over');
+  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+
+function loadFile(file) {
+  Papa.parse(file, {
+    header: true,
+    skipEmptyLines: true,
+    complete: results => {
+      allRows = results.data.filter(r => r.name && r.name.trim() && r.name !== '*Choose an entry in the radar to learn more');
+      filteredRows = [...allRows];
+      initDashboard();
+    }
+  });
+}
+
+/* ─── INIT ──────────────────────────────────────────── */
+function initDashboard() {
+  document.getElementById('upload-screen').style.display = 'none';
+  document.getElementById('main-content').style.display = 'block';
+
+  populateFilters();
+  updateKPIs();
+  initMap();
+  renderSidebar();
+  renderTable();
+  renderDashCharts();
+}
+
+function populateFilters() {
+  // sectors
+  const sectors = new Set();
+  allRows.forEach(r => {
+    if (r.sector) r.sector.split(';').forEach(s => sectors.add(normSector(s.trim())));
+  });
+  const sEl = document.getElementById('f-sector');
+  [...sectors].sort().forEach(s => {
+    const o = document.createElement('option'); o.value = s; o.textContent = s;
+    sEl.appendChild(o);
+  });
+
+  // stages
+  const stages = new Set(allRows.map(r => r.development_stage).filter(Boolean));
+  const stEl = document.getElementById('f-stage');
+  [...stages].sort().forEach(s => {
+    const o = document.createElement('option'); o.value = s; o.textContent = s;
+    stEl.appendChild(o);
+  });
+
+  // statuses
+  const statuses = new Set(allRows.map(r => r.status).filter(Boolean));
+  const stEl2 = document.getElementById('f-status');
+  [...statuses].sort().forEach(s => {
+    const o = document.createElement('option'); o.value = s; o.textContent = s;
+    stEl2.appendChild(o);
+  });
+
+  document.getElementById('f-search').addEventListener('input', applyFilters);
+}
+
+function updateKPIs(rows) {
+  const data = rows || allRows;
+  document.getElementById('kpi-total').textContent = data.length;
+  document.getElementById('kpi-spain').textContent = data.filter(r => r.ccaa && r.ccaa.trim()).length;
+  document.getElementById('kpi-europe').textContent = data.filter(r => !r.ccaa && r.countries).length;
+  const ops = data.filter(r =>
+    (r.status && r.status.toLowerCase().includes('operativo') && !r.status.toLowerCase().includes('prox')) ||
+    (r.development_stage && r.development_stage.toLowerCase() === 'operational')
+  ).length;
+  document.getElementById('kpi-operational').textContent = ops;
+  document.getElementById('count-showing').textContent = data.length;
+  document.getElementById('count-total').textContent = allRows.length;
+}
+
+/* ─── MAP ───────────────────────────────────────────── */
+function initMap() {
+  map = L.map('map', { zoomControl: true }).setView([46.0, 8.0], 4);
+
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '© CartoDB © OpenStreetMap',
+    maxZoom: 19,
+    subdomains: 'abcd'
+  }).addTo(map);
+
+  clusterGroup = L.markerClusterGroup({
+    maxClusterRadius: 45,
+    spiderfyOnMaxZoom: true,
+    showCoverageOnHover: false,
+  });
+
+  map.addLayer(clusterGroup);
+  renderMapMarkers(filteredRows);
+}
+
+function renderMapMarkers(rows) {
+  clusterGroup.clearLayers();
+
+  rows.forEach(row => {
+    const loc = getCoords(row);
+    if (!loc) return;
+
+    const isSpain = loc.type === 'ccaa';
+    const color = isSpain ? '#F97316' : '#3B82F6';
+    const borderColor = isSpain ? '#C2410C' : '#1D4ED8';
+
+    // small jitter to avoid perfect overlap
+    const jitter = () => (Math.random() - 0.5) * 0.4;
+    const [lat, lng] = loc.coords;
+
+    const marker = L.circleMarker([lat + jitter(), lng + jitter()], {
+      radius: 7,
+      fillColor: color,
+      color: borderColor,
+      weight: 1.5,
+      fillOpacity: 0.85,
+    });
+
+    const sector1 = row.sector ? row.sector.split(';')[0].trim() : '';
+    const location = row.ccaa || row.countries || '';
+    const stage = row.development_stage || row.status || '';
+
+    marker.bindPopup(`
+      <div style="font-family:'DM Sans',sans-serif; min-width:200px; max-width:260px;">
+        <div class="popup-name">${escapeHtml(row.name)}</div>
+        ${sector1 ? `<div class="popup-row"><span class="icon">🏭</span><span>${escapeHtml(sector1)}</span></div>` : ''}
+        ${location ? `<div class="popup-row"><span class="icon">📍</span><span>${escapeHtml(location)}</span></div>` : ''}
+        ${stage ? `<div class="popup-row"><span class="icon">⚡</span><span>${escapeHtml(stage)}</span></div>` : ''}
+        ${row.promoter ? `<div class="popup-row"><span class="icon">🏛️</span><span style="font-size:0.74rem">${escapeHtml(row.promoter)}</span></div>` : ''}
+        ${row.website ? `<a class="popup-link" href="${row.website}" target="_blank" rel="noopener">Visitar sitio web →</a>` : ''}
+      </div>
+    `, { maxWidth: 280 });
+
+    clusterGroup.addLayer(marker);
+  });
+}
+
+/* ─── SIDEBAR ───────────────────────────────────────── */
+function renderSidebar(rows) {
+  const data = rows || filteredRows;
+
+  // stage grid
+  const stages = { 'Operational': 0, 'Implementation': 0, 'Preparatory': 0, 'Exploratory': 0 };
+  data.forEach(r => { if (r.development_stage && stages[r.development_stage] !== undefined) stages[r.development_stage]++; });
+  const stageColors = { 'Operational': '#10B981', 'Implementation': '#3B82F6', 'Preparatory': '#8B5CF6', 'Exploratory': '#F59E0B' };
+  const stageEl = document.getElementById('stage-grid');
+  stageEl.innerHTML = Object.entries(stages).map(([k, v]) => `
+    <div class="stage-card" style="border-top: 2px solid ${stageColors[k]}">
+      <div class="stage-card-val" style="color:${stageColors[k]}">${v}</div>
+      <div class="stage-card-lbl">${k}</div>
+    </div>
+  `).join('');
+
+  // sector bars
+  const secCount = {};
+  data.forEach(r => {
+    if (r.sector) r.sector.split(';').forEach(s => {
+      const n = normSector(s.trim());
+      secCount[n] = (secCount[n] || 0) + 1;
+    });
+  });
+  const top10 = Object.entries(secCount).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const maxSec = top10[0]?.[1] || 1;
+  document.getElementById('sector-bars').innerHTML = top10.map(([k,v]) => `
+    <div class="bar-item">
+      <span class="bar-name" title="${k}">${k}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${(v/maxSec*100).toFixed(0)}%"></div></div>
+      <span class="bar-n">${v}</span>
+    </div>
+  `).join('');
+
+  // geo chart
+  const geoCount = {};
+  data.forEach(r => {
+    const g = r.geographical_focus || 'Sin datos';
+    const short = g.split('(')[0].trim();
+    geoCount[short] = (geoCount[short] || 0) + 1;
+  });
+  const geoEntries = Object.entries(geoCount).sort((a,b)=>b[1]-a[1]).slice(0,6);
+
+  const geoCtx = document.getElementById('geo-chart').getContext('2d');
+  if (geoChart) geoChart.destroy();
+  geoChart = new Chart(geoCtx, {
+    type: 'doughnut',
+    data: {
+      labels: geoEntries.map(e => e[0]),
+      datasets: [{ data: geoEntries.map(e => e[1]), backgroundColor: ['#3B82F6','#10B981','#F59E0B','#8B5CF6','#EF4444','#0EA5E9'], borderWidth: 0 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { color: '#94A3B8', font: { size: 10, family: 'DM Sans' }, boxWidth: 10, padding: 8 } } }
+    }
+  });
+}
+
+/* ─── TABLE ─────────────────────────────────────────── */
+function renderTable(rows) {
+  const data = rows || filteredRows;
+  const tbody = document.getElementById('table-body');
+
+  if (!data.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="no-rows">No se encontraron resultados con los filtros aplicados.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = data.map(r => {
+    const sector1 = r.sector ? r.sector.split(';')[0].trim() : '—';
+    const location = r.ccaa || r.countries || '—';
+    const stageClass = stageTagClass(r.development_stage);
+    const statusClass = statusTagClass(r.status);
+    const nameCell = r.website
+      ? `<td class="name-col"><a href="${r.website}" target="_blank" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</a></td>`
+      : `<td class="name-col">${escapeHtml(r.name)}</td>`;
+    return `<tr>
+      ${nameCell}
+      <td><span class="tag tag-stage-default" title="${escapeHtml(r.sector || '')}">${escapeHtml(sector1)}</span></td>
+      <td>${r.development_stage ? `<span class="tag ${stageClass}">${r.development_stage}</span>` : '—'}</td>
+      <td>${r.status ? `<span class="tag ${statusClass}">${r.status}</span>` : '—'}</td>
+      <td><span class="loc-tag" title="${escapeHtml(location)}">${escapeHtml(location)}</span></td>
+      <td style="font-size:0.75rem; color:var(--dim); white-space:nowrap">${escapeHtml(r.geographical_focus || '—')}</td>
+      <td style="font-size:0.75rem; color:var(--dim); max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis" title="${escapeHtml(r.promoter || '')}">${escapeHtml(r.promoter || '—')}</td>
+      <td>${r.website ? `<a href="${r.website}" target="_blank" style="color:var(--blue2); font-size:0.75rem" rel="noopener">🔗</a>` : '—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function stageTagClass(stage) {
+  if (!stage) return 'tag-stage-default';
+  switch(stage.toLowerCase()) {
+    case 'operational':    return 'tag-stage-operational';
+    case 'implementation': return 'tag-stage-implementation';
+    case 'preparatory':    return 'tag-stage-preparatory';
+    case 'exploratory':    return 'tag-stage-exploratory';
+    default:               return 'tag-stage-default';
+  }
+}
+
+function statusTagClass(status) {
+  if (!status) return 'tag-status-default';
+  const s = status.toLowerCase().replace(/\s/g,'');
+  if (s === 'operativo') return 'tag-status-operativo';
+  if (s === 'endesarrollo') return 'tag-status-endesarrollo';
+  if (s === 'proxoperativo') return 'tag-status-proxoperativo';
+  return 'tag-status-default';
+}
+
+/* ─── DASHBOARD CHARTS ───────────────────────────────── */
+function renderDashCharts(rows) {
+  const data = rows || filteredRows;
+
+  const CHART_OPTS = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: '#94A3B8', font: { size: 11, family: 'DM Sans' }, boxWidth: 12, padding: 10 } } }
+  };
+
+  // Stage doughnut
+  const stages = {};
+  data.forEach(r => { if (r.development_stage) stages[r.development_stage] = (stages[r.development_stage]||0)+1; });
+  const stageCtx = document.getElementById('stage-chart').getContext('2d');
+  if (stageChart) stageChart.destroy();
+  stageChart = new Chart(stageCtx, {
+    type: 'doughnut',
+    data: {
+      labels: Object.keys(stages),
+      datasets: [{ data: Object.values(stages), backgroundColor: ['#10B981','#3B82F6','#8B5CF6','#F59E0B'], borderWidth: 0 }]
+    },
+    options: { ...CHART_OPTS, plugins: { ...CHART_OPTS.plugins } }
+  });
+
+  // Sector bar
+  const secCount = {};
+  data.forEach(r => {
+    if (r.sector) r.sector.split(';').forEach(s => {
+      const n = normSector(s.trim());
+      secCount[n] = (secCount[n]||0)+1;
+    });
+  });
+  const top10 = Object.entries(secCount).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const secCtx = document.getElementById('sector-chart').getContext('2d');
+  if (sectorChart) sectorChart.destroy();
+  sectorChart = new Chart(secCtx, {
+    type: 'bar',
+    data: {
+      labels: top10.map(e => e[0]),
+      datasets: [{ data: top10.map(e=>e[1]), backgroundColor: '#3B82F6', borderRadius: 4 }]
+    },
+    options: {
+      ...CHART_OPTS, indexAxis: 'y',
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#64748B' }, grid: { color: '#1C2E44' } },
+        y: { ticks: { color: '#94A3B8', font: { size: 10 } }, grid: { display: false } }
+      }
+    }
+  });
+
+  // Status (Spanish) doughnut
+  const statusData = {};
+  data.filter(r => r.status).forEach(r => { statusData[r.status] = (statusData[r.status]||0)+1; });
+  const statusCtx = document.getElementById('status-chart').getContext('2d');
+  if (statusChart) statusChart.destroy();
+  statusChart = new Chart(statusCtx, {
+    type: 'pie',
+    data: {
+      labels: Object.keys(statusData),
+      datasets: [{ data: Object.values(statusData), backgroundColor: ['#10B981','#3B82F6','#F59E0B'], borderWidth: 0 }]
+    },
+    options: { ...CHART_OPTS }
+  });
+
+  // Geo focus doughnut
+  const geoCount = {};
+  data.forEach(r => {
+    const g = r.geographical_focus || 'Sin datos';
+    const short = g.split('(')[0].trim();
+    geoCount[short] = (geoCount[short]||0)+1;
+  });
+  const geoEntries = Object.entries(geoCount).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  const geoDashCtx = document.getElementById('geo-chart-dash').getContext('2d');
+  if (geoChartDash) geoChartDash.destroy();
+  geoChartDash = new Chart(geoDashCtx, {
+    type: 'doughnut',
+    data: {
+      labels: geoEntries.map(e=>e[0]),
+      datasets: [{ data: geoEntries.map(e=>e[1]), backgroundColor: ['#3B82F6','#10B981','#F59E0B','#8B5CF6','#EF4444','#0EA5E9'], borderWidth: 0 }]
+    },
+    options: { ...CHART_OPTS }
+  });
+}
+
+/* ─── FILTERS ───────────────────────────────────────── */
+function applyFilters() {
+  const search  = document.getElementById('f-search').value.toLowerCase();
+  const sector  = document.getElementById('f-sector').value;
+  const stage   = document.getElementById('f-stage').value;
+  const status  = document.getElementById('f-status').value;
+  const origin  = document.getElementById('f-origin').value;
+
+  filteredRows = allRows.filter(r => {
+    if (search) {
+      const hay = `${r.name} ${r.sector} ${r.description} ${r.promoter}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    if (sector) {
+      const sectors = r.sector ? r.sector.split(';').map(s => normSector(s.trim())) : [];
+      if (!sectors.includes(sector)) return false;
+    }
+    if (stage  && r.development_stage !== stage)  return false;
+    if (status && r.status !== status)             return false;
+    if (origin === 'spain'  && !(r.ccaa && r.ccaa.trim())) return false;
+    if (origin === 'europe' && (r.ccaa && r.ccaa.trim()))  return false;
+    return true;
+  });
+
+  if (sortCol) doSort(sortCol, false);
+
+  renderMapMarkers(filteredRows);
+  renderSidebar(filteredRows);
+  renderTable(filteredRows);
+  renderDashCharts(filteredRows);
+  updateKPIs(filteredRows);
+}
+
+function clearFilters() {
+  document.getElementById('f-search').value = '';
+  document.getElementById('f-sector').value = '';
+  document.getElementById('f-stage').value = '';
+  document.getElementById('f-status').value = '';
+  document.getElementById('f-origin').value = '';
+  sortCol = null;
+  document.querySelectorAll('thead th').forEach(th => th.classList.remove('sorted-asc','sorted-desc'));
+  applyFilters();
+}
+
+/* ─── SORT ──────────────────────────────────────────── */
+function sortTable(col) {
+  if (sortCol === col) sortDir *= -1; else { sortCol = col; sortDir = 1; }
+  document.querySelectorAll('thead th').forEach(th => th.classList.remove('sorted-asc','sorted-desc'));
+  const th = document.getElementById('th-' + col);
+  if (th) th.classList.add(sortDir === 1 ? 'sorted-asc' : 'sorted-desc');
+  doSort(col, true);
+}
+
+function doSort(col, render) {
+  filteredRows.sort((a, b) => {
+    const av = (a[col] || '').toLowerCase();
+    const bv = (b[col] || '').toLowerCase();
+    return av < bv ? -sortDir : av > bv ? sortDir : 0;
+  });
+  if (render) renderTable(filteredRows);
+}
+
+/* ─── TABS ──────────────────────────────────────────── */
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+
+  document.getElementById('map-panel').classList.remove('active');
+  document.getElementById('table-panel').classList.remove('active');
+  document.getElementById('dashboard-panel').classList.remove('active');
+
+  const panel = document.getElementById(name + '-panel');
+  panel.classList.add('active');
+
+  if (name === 'map') {
+    setTimeout(() => map && map.invalidateSize(), 100);
+  }
+}
+
+/* ─── UTILS ─────────────────────────────────────────── */
+function escapeHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
