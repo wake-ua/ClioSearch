@@ -988,6 +988,7 @@ with DAG(
     start_date=datetime(2024, 2, 16),
     schedule="@monthly",
     catchup=False,
+    max_active_runs=1,
     tags=["initialization", "clio", "indexer"],
 ) as dag:
 
