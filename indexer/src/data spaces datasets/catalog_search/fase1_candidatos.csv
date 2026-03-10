@@ -1,0 +1,81 @@
+rank,score,name,website,access,stage,status,datasets,reasons
+1,16,Data Space Traffic Measurements,https://www.vlaanderen.be/vlaamse-smart-data-space-portaal/use-cases/data-space-verkeersmetingen,Open,Operational,,8,"datasets=8; Open/Free; Operational; URL dataspace/catalog; kw: catalog,open data"
+2,15,AGROSPAI | AgrospAI,https://agrospai.udl.cat/ | https://agrospai.udl.cat,Open,Implementation,Operativo,55,datasets=55; Open/Free; Implementation; Operativo; kw: api
+3,15,Public Procurement Data Space (PPDS),https://single-market-economy.ec.europa.eu/single-market/public-procurement/digital-procurement/public-procurement-data-space-ppds_en,Other; Free,Implementation,,6,datasets=6; Open/Free; Implementation; URL dataspace/catalog; kw: portal
+4,14,Common European Data Space for Cultural Heritage,https://www.dataspace-culturalheritage.eu/en,Open,Operational,,2300,datasets=2300; Open/Free; Operational; URL dataspace/catalog
+5,12,DianShu,https://dianshudata.com,Open,Preparatory,,11890,datasets=11890; Open/Free; URL dataspace/catalog; kw: marketplace
+6,12,Green Deal Dataspace,https://green-deal-dataspace.eu/,,Operational,,2376178,datasets=2376178; Operational; URL dataspace/catalog
+7,12,INESData Incubator,https://inesdata-project.eu/,Open,Implementation,,35,datasets=35; Open/Free; Implementation
+8,10,EONA-X,https://eona-x.eu/,Open; With a fee,Operational,,,"Open/Free; Operational; kw: catalog,catalogue"
+9,10,Manufacturing-X Dataspace,https://www.chem-x.de,Closed; Free,Implementation,,,Open/Free; Implementation; kw: marketplace; pub/discovery
+10,10,OMEGA-X,https://omega-x.eu,Open (Access is open to anyone who wants to join),Preparatory,,40,datasets=40; Open/Free
+11,10,UiTwisselingsplatform,Https://UiTwisselingsplatform.be,Open; Free,Preparatory,,20,datasets=20; Open/Free
+12,9,DISCO Urban Freight Data Space (UFDS),https://discoprojecteu.com/,Closed,Implementation,,13,datasets=13; Implementation; kw: dataset
+13,9,Kalamata Mobility Data Space,http://kalamata.ai4sustainability.gr,Open,Preparatory,,14,datasets=14; Open/Free
+14,9,Occupational Health Data Space,https://wagehealth.eu/,Closed; Other,Operational,,4,datasets=4; Operational
+15,9,OHSIRIS,https://ohsiris.innovacionsalud.org/ | https://ohsiris.innovacionsalud.org/en/,Open; Other (Data Spaces policies and rules),Implementation,Operativo,,Open/Free; Implementation; Operativo
+16,9,Pontus-X,https://pontus-x.eu,Open,Implementation,,,Open/Free; Implementation; pub/discovery
+17,7,ACCURATE,https://accurateproject.eu/,Free; Other,Implementation,,,Open/Free; Implementation
+18,7,Automotive Data Marketplace - Agora data-Marketplace Integration,https://www.iot-catalogue.com/trends/8bf43cebf532f35472234f8f/validation/5c1501faeb501dc764db5067?ba886e=%257B%2522selectedOption%2522%253A2%257D,Closed (Some infirmation published in IoT Catalogue),Implementation,,,"Implementation; URL dataspace/catalog; kw: catalog,catalogue,marketplace"
+19,7,Automotive Data Marketplace - Fleet Managers,https://www.iot-catalogue.com/trends/8bf43cebf532f35472234f8f/validation/5c1501faeb501dc764db5067?ba886e=%257B%2522selectedOption%2522%253A2%257D,Closed (Some infirmation published in IoT Catalogue),Implementation,,,"Implementation; URL dataspace/catalog; kw: portal,open data,marketplace"
+20,7,Automotive Data Marketplace - Insurance Companies and Insurance Brokers,https://www.iot-catalogue.com/trends/8bf43cebf532f35472234f8f/validation/5c1501faeb501dc764db5067?ba886e=%257B%2522selectedOption%2522%253A2%257D,Closed (Some infirmation published in IoT Catalogue),Implementation,,,"Implementation; URL dataspace/catalog; kw: portal,open data,marketplace"
+21,7,Data Cellar,DATA CELLAR PROJECT,Open,Implementation,,,Open/Free; Implementation
+22,7,Data Finland,https://datafinland.com/ & https://testbed.fi/,Open,Implementation,,,Open/Free; Implementation
+23,7,Dataspace Lab,https://www.cofinity-x.com/de/dataspace-lab,With a fee; Other (Data Spaces policies and rules),Operational,,,Operational; URL dataspace/catalog
+24,7,DigiChecks: Construction Data Space for Building Permit Management,https://digichecks.eu/,Open; Free,Implementation,,,Open/Free; Implementation
+25,7,ENACT Cognitive Computing Continuum (CCC) Data and Object Space,https://enact-horizon.eu/,Closed,Implementation,,3,datasets=3; Implementation
+26,7,Horizontal Supply Chain Collaboration,https://internationaldataspaces.org/usecases/sick/,,Implementation,,,Implementation; URL dataspace/catalog; kw: api
+27,7,Smart Connected Supplier Network - Market 4.0,https://smart-connected-supplier-network.gitbook.io/processmanual/,,Operational,,,"Operational; kw: catalog,catalogue"
+28,6,Automotive Data Marketplace,https://www.iot-catalogue.com/trends/8bf43cebf532f35472234f8f/validation/5c1501faeb501dc764db5067?ba886e=%257B%2522selectedOption%2522%253A2%257D,,Implementation,,,Implementation; URL dataspace/catalog; kw: marketplace
+29,6,Danger spots in traffic,https://mobility-dataspace.eu/use-cases,,Operational,,,Operational; URL dataspace/catalog
+30,6,EPDATA,https://www.epdata.es/,,,Operativo,,Operativo; URL dataspace/catalog; kw: api
+31,6,European Data Space for Smart Communities (DS4SSCC-DEP),https://www.ds4sscc.eu/,Other,Implementation,,,"Implementation; kw: catalog,catalogue"
+32,6,Intelligent Urban Ecosystem for Human centric city living,https://mobility-dataspace.eu/use-cases,,Operational,,,Operational; URL dataspace/catalog
+33,6,KI Marktplatz (AI Marketplace),https://www.sintef.no/projectweb/maritime-data-space-mds/,,Implementation,,,Implementation; URL dataspace/catalog; kw: marketplace
+34,6,Living Digital Twin,https://mobility-dataspace.eu/use-cases,,Operational,,,Operational; URL dataspace/catalog
+35,6,Maritime Data Space,https://www.sintef.no/projectweb/maritime-data-space-mds/,,Implementation,,,Implementation; URL dataspace/catalog
+36,6,PrepDSpace4Mobility,https://mobilitydataspace-csa.eu/,Open (Access is open to anyone who wants to join),Preparatory,,,Open/Free; URL dataspace/catalog
+37,6,Rail Data Space,,Other,Implementation,,,"Implementation; kw: catalog,catalogue,marketplace; pub/discovery"
+38,6,Smart Factory Web,https://internationaldataspaces.org/usecases/smart-factory-web/,,Implementation,,,Implementation; URL dataspace/catalog; kw: marketplace
+39,6,Sovity Data Space,https://sovity.de/de/start/,,Operational,,,Operational; kw: catalog
+40,6,The Once-Only Technical System (OOTS),https://ec.europa.eu/digital-building-blocks/sites/display/OOTS/OOTSHUB+Home,Closed; Free,Implementation,,,Open/Free; Implementation
+41,5,ARIADNE,https://ariadnedata.eu/,,,Operativo,,Operativo; URL dataspace/catalog
+42,5,Basic Data Infrastructure (BDI),https://ishare.eu/home/ecosystem/ishare-in-data-spaces/bdi/; https://bdinetwork.org/en,Closed,Implementation,,,Implementation; URL dataspace/catalog
+43,5,Catena-X,https://catena-x.net/en/,,Operational,,,Operational
+44,5,COOPERANTS,https://cooperants.de/,Other,Implementation,,,Implementation; kw: portal
+45,5,DASLOGIS - Dutch Data Spaces for Logistics,https://www.dinalog.nl/project/daslogis-development-and-valorization-of-a-dutch-data-space-for-logistics/,,Implementation,,,Implementation; URL dataspace/catalog
+46,5,DATAlife. Dem. Multisectorial,https://dataspace.cesga.es/es,,,Operativo,,Operativo; URL dataspace/catalog
+47,5,DMI,https://ishare.eu/home/ecosystem/ishare-in-data-spaces/dmi/; https://dmi-ecosysteem.nl/,Closed,Implementation,,,Implementation; URL dataspace/catalog
+48,5,DSGO,https://ishare.eu/home/ecosystem/ishare-in-data-spaces/dsgo/; https://www.digigo.nu/digitaal-stelsel/waarom-dsgo/,Closed,Implementation,,,Implementation; URL dataspace/catalog
+49,5,Espacio de datos para el sector turismo - Islas Baleares (FUEIB),https://ibtourismdataspace.org/,,,Operativo,,Operativo; URL dataspace/catalog
+50,5,EUHubs4Data (EUH4D),https://euhubs4data.eu/,,Implementation,,,Implementation; URL dataspace/catalog
+51,5,FAIR Data Spaces,https://www.nfdi.de/fair-data-spaces/?lang=en,,Implementation,,,Implementation; URL dataspace/catalog
+52,5,"iDDEN, International Dairy Data Exchange Network",idden.org,,Operational,,,Operational
+53,5,iGreenPort,https://www.igreenport.com/,Closed,Implementation,,,"Implementation; kw: dataset,marketplace"
+54,5,Industrial Additive Manufacturing Services,"https://internationaldataspaces.org/usecases/ibm-thyssenkrupp-fraunhofer/, https://www.ibm.com/blog/digital-platform-for-industrial-3d-printing/",,Implementation,,,Implementation; URL dataspace/catalog
+55,5,Intelligent Washing Machine,https://internationaldataspaces.org/adopt/data-space-radar/,,Implementation,,,Implementation; URL dataspace/catalog
+56,5,MobiSpaces,https://mobispaces.eu/,Other,Operational,,,Operational
+57,5,OmicSpace: Federated Platform for Multimodal Data-OmicSpace,https://omicspace.iislafe.es/en/home/,Other (Data Spaces policies and rules),Implementation,,,Implementation; kw: dataset
+58,5,ONCITE,https://internationaldataspaces.org/usecases/german-edge-cloud/,,Implementation,,,Implementation; URL dataspace/catalog
+59,5,SUDC - Unattended Delivery & Collection,https://i4trust.org/experiments/scaling-up/,Open,Preparatory,,,Open/Free
+60,5,Supply Chain Manager,https://internationaldataspaces.org/usecases/supply-chain-manager-achieving-transparency-in-automotive-supply-chains/,,Implementation,,,Implementation; URL dataspace/catalog
+61,5,Territorio y Sostenibilidad,https://territory-sustainability.eudataspace.com/,,,Operativo,,Operativo; URL dataspace/catalog
+62,5,The Green Deal Data Space Foundation and its Community of Practice (GREAT),https://www.greatproject.eu/,Open (Access is open to anyone who wants to join);  Free (Access to the data space is free of charge),Preparatory,,,Open/Free
+63,5,TOURILAB DATA SPACE,https://tourilab.com/dataspace/,,,Operativo,,Operativo; URL dataspace/catalog
+64,5,Trusted Data Sharing in Smart Cities,https://internationaldataspaces.org/usecases/vastuu/,,Implementation,,,Implementation; URL dataspace/catalog
+65,5,Wind Energy Generation Data Space,https://internationaldataspaces.org/adopt/data-space-radar/,,Implementation,,,Implementation; URL dataspace/catalog
+66,4,Advaneo DMP,,,Operational,,,"Operational; kw: portal,open data"
+67,4,Agriculture robot fleets and AI -as-a-service in FlexiGroBots project,"https://flexigrobots-h2020.eu/, https://www.idsa-finland.fi/",,Implementation,,,Implementation
+68,4,AgriSpace4Trust,https://i4trust.org/wp-content/uploads/AgriSpace4Trust-i4Trust-Impact-Story.pdf,Closed,Implementation,,,Implementation; kw: marketplace
+69,4,BENTELER Predective Maintenance and Service of a Hot Forming Line,https://www.iot-catalogue.com/trends/8bf43cebf532f35472234f8f/validation/5f159fa3478fff8292546b3a,Closed (Some infirmation published in IoT Catalogue),Implementation,,,Implementation; URL dataspace/catalog
+70,4,CO2-Mute,https://i4trust.org/wp-content/uploads/CO2-Mute-i4Trust-Impact-Story.pdf,Closed,Implementation,,,Implementation; kw: marketplace
+71,4,COLDS,https://www.clcircular.com/colds-shared-data-space/,,,Prox operativo,,URL dataspace/catalog
+72,4,DARE,https://i4trust.org/wp-content/uploads/DARE-i4Trust-Impact-Story.pdf,Closed,Implementation,,,Implementation; kw: api
+73,4,Data and service marketplace for energy flexibility management,https://www.resonance-project.eu/,,Preparatory,,,"kw: api,marketplace"
+74,4,DATIACARE,https://datiacare.com,,,Operativo,,Operativo; kw: dataset
+75,4,Defense Data Space,https://www.tno.nl/nl/newsroom/2021/09/fedice-eenvoudig-veilig-digitale/,,Implementation,,,Implementation; kw: api
+76,4,DEPLOYTOUR,www.deploytour.eu,Other (Data Spaces policies and rules),Implementation,,,Implementation
+77,4,DTaaS4aero,https://i4trust.org/wp-content/uploads/DTaaS4aero-i4Trust-Impact-Story.pdf,Closed,Implementation,,,Implementation; kw: api
+78,4,DV4CUL,https://i4trust.org/wp-content/uploads/DV4CUL-i4Trust-Impact-Story.pdf,Closed,Implementation,,,Implementation; kw: api
+79,4,EDMS,https://mobility-dataspace.es/,,,Prox operativo,,URL dataspace/catalog
+80,4,EITEL,https://www.eiteldata.eu/,,,Prox operativo,,URL dataspace/catalog
