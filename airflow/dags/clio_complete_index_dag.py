@@ -1,11 +1,10 @@
 """
 DAG de indexación completa de datasets de CLIO en Qdrant.
-Indexa 5 espacios de datos de forma secuencial:
+Indexa 4 espacios de datos de forma secuencial:
   1. Heleade      (Federated Catalog)
   2. datos.gob.es (Linked Data API)
   3. VegDS        (API pública)
   4. AgrospAI     (Aquarius / Pontus-X)
-  5. ENDS         (Espacio Nacional de Datos de Salud — CKAN API v3)
 
 Si uno falla, se loguea el error y se continúa con el resto.
 Al final se muestra un resumen total y por espacio de datos.
@@ -66,11 +65,6 @@ AGROSPAI_PORTAL_BASE  = "https://portal.agrospai.udl.cat/asset"
 AGROSPAI_TAG          = "agrospai"
 
 HELEADE_PORTAL_BASE = "https://dataspace.heleade.iuii.ua.es"
-
-# ENDS — Espacio Nacional de Datos de Salud (instancia CKAN pública)
-ENDS_API_BASE    = "https://catalogo.ends.gob.es/api/3/action"
-ENDS_PORTAL_BASE = "https://catalogo.ends.gob.es/dataset"
-ENDS_PAGE_SIZE   = 100   # filas por página (máx. recomendado en CKAN)
 
 
 # ================================================================
@@ -669,193 +663,6 @@ def indexar_agrospai(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, 
 
 
 # ================================================================
-# ── INDEXADOR 5: ENDS (CKAN API v3) ───────────────────────────
-# ================================================================
-def fetch_ends_catalog() -> List[Dict]:
-    """
-    Pagina sobre package_search hasta recuperar todos los datasets del catálogo.
-    Devuelve la lista completa de objetos CKAN en bruto.
-    """
-    print("[ENDS] Solicitando catálogo desde CKAN API v3...")
-    all_results: List[Dict] = []
-    start = 0
-
-    # Primera llamada: obtenemos el total real para saber cuándo parar
-    url = f"{ENDS_API_BASE}/package_search"
-    r = requests.get(
-        url,
-        params={"rows": ENDS_PAGE_SIZE, "start": start},
-        timeout=30,
-        verify=REQ_VERIFY,
-    )
-    r.raise_for_status()
-    data = r.json()
-
-    if not data.get("success"):
-        raise RuntimeError(f"[ENDS] La API devolvió success=false: {data}")
-
-    total = data["result"]["count"]
-    page_results = data["result"]["results"]
-    all_results.extend(page_results)
-    start += len(page_results)
-    print(f"[ENDS] Total disponible: {total} — Página 1: {len(page_results)} datasets")
-
-    # Páginas restantes
-    page = 2
-    while start < total:
-        time.sleep(0.2)   # cortesía hacia el servidor público
-        r = requests.get(
-            url,
-            params={"rows": ENDS_PAGE_SIZE, "start": start},
-            timeout=30,
-            verify=REQ_VERIFY,
-        )
-        r.raise_for_status()
-        data = r.json()
-
-        if not data.get("success"):
-            raise RuntimeError(f"[ENDS] La API devolvió success=false en página {page}: {data}")
-
-        page_results = data["result"]["results"]
-        if not page_results:
-            break   # salvaguarda ante respuesta vacía inesperada
-
-        all_results.extend(page_results)
-        start += len(page_results)
-        print(f"[ENDS] Página {page}: {len(page_results)} datasets (acumulado: {len(all_results)})")
-        page += 1
-
-    print(f"[ENDS] TOTAL datasets obtenidos: {len(all_results)}")
-    return all_results
-
-
-def _ends_extract_tags(tags_raw) -> List[str]:
-    """Extrae los nombres de los tags desde la lista de objetos CKAN."""
-    if not isinstance(tags_raw, list):
-        return []
-    return [t["name"] for t in tags_raw if isinstance(t, dict) and t.get("name")]
-
-
-def _ends_extract_temporal(temporal_coverage_raw) -> Dict:
-    """
-    Normaliza temporal_coverage (lista de {start, end}) al mismo formato
-    que usan otros indexadores: {"start": ..., "end": ...} del primer elemento.
-    """
-    if not isinstance(temporal_coverage_raw, list) or not temporal_coverage_raw:
-        return {}
-    first = temporal_coverage_raw[0]
-    if not isinstance(first, dict):
-        return {}
-    return {k: v for k, v in first.items() if v}
-
-
-def ends_to_dcat(item: Dict, participant_id: str, data_space: str) -> Dict:
-    """
-    Mapea un objeto CKAN del catálogo ENDS al esquema interno DCAT
-    que usan el resto de indexadores.
-    Campos extra específicos del ENDS se preservan para el payload de Qdrant.
-    """
-    return {
-        # ── campos estándar del esquema interno ──────────────────
-        "@id": item.get("name"),          # slug único y estable
-        "@type": "dcat:Dataset",
-        "dspace:participantId": participant_id,
-        "dataSpace": data_space,
-        "dct:title": item.get("title", ""),
-        "dct:description": item.get("notes", ""),
-        "dct:issued": item.get("issued") or item.get("metadata_created"),
-        "dct:modified": item.get("metadata_modified") or item.get("modified"),
-        "dct:accrualPeriodicity": item.get("frequency"),
-        "dct:temporal": _ends_extract_temporal(item.get("temporal_coverage")),
-        "dct:accessRights": item.get("access_rights"),
-        "dcat:keyword": _ends_extract_tags(item.get("tags")),
-        # ── campos enriquecidos propios del ENDS ─────────────────
-        "_ends_id": item.get("id"),                          # UUID interno CKAN
-        "_ends_health_category": item.get("health_category", []),
-        "_ends_health_theme": item.get("health_theme", []),
-        "_ends_theme": item.get("theme", []),
-        "_ends_purpose": (item.get("purpose") or [""])[0] if item.get("purpose") else "",
-        "_ends_provenance": item.get("provenance", ""),
-        "_ends_publisher": (item.get("publisher") or [{}])[0].get("name", ""),
-        "_ends_organization": (item.get("organization") or {}).get("title", ""),
-        "_ends_language": item.get("language", []),
-        "_ends_dcat_type": item.get("dcat_type", ""),
-        "_ends_version": item.get("version", ""),
-        "_ends_num_records": item.get("number_of_records", ""),
-        "_ends_applicable_legislation": item.get("applicable_legislation", []),
-    }
-
-
-def indexar_ends(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int]:
-    DATA_SPACE     = "ENDS"
-    PARTICIPANT_ID = "ends"
-
-    raw_items = fetch_ends_catalog()
-    items = [ends_to_dcat(it, PARTICIPANT_ID, DATA_SPACE) for it in raw_items]
-    total_recibidos = len(items)
-    print(f"[ENDS] Assets recibidos: {total_recibidos}")
-
-    ids, titulos, descripciones = [], [], []
-    extras_titles, extras_desc = {}, {}
-
-    for item in items:
-        asset_id    = item.get("@id")           # slug del dataset
-        participant = item.get("dspace:participantId", PARTICIPANT_ID)
-        uid         = f"{asset_id}::{participant}"
-
-        # title y notes son strings planos en ENDS, no dicts multilingüe
-        title = clip_for_model(normalizar_texto(item.get("dct:title", "")))
-        desc  = clip_for_model(normalizar_texto(item.get("dct:description", "")))
-
-        if not title and not desc:
-            continue
-
-        ids.append(uid)
-        titulos.append(title)
-        descripciones.append(desc)
-
-        extras_titles[uid] = {
-            "dataset_uid": uid,
-            "asset_id": asset_id,
-            "participant": participant,
-            "identifier": item.get("_ends_id", uid),
-            "data_space": DATA_SPACE,
-            "title_raw": item.get("dct:title", ""),
-            "description_raw": item.get("dct:description", ""),
-            "keywords": item.get("dcat:keyword") or [],
-            "content_type": item.get("_ends_dcat_type"),
-            "in_series": None,
-            "issued": item.get("dct:issued"),
-            "modified": item.get("dct:modified"),
-            "accrual_periodicity": item.get("dct:accrualPeriodicity"),
-            "temporal_resolution": None,
-            "temporal": item.get("dct:temporal") or {},
-            "spatial": None,
-            "access_rights": item.get("dct:accessRights"),
-            "sample_asset_id": None,
-            "resource_paths": f"{ENDS_PORTAL_BASE}/{asset_id}",
-            # campos enriquecidos del ENDS
-            "health_category": item.get("_ends_health_category"),
-            "health_theme": item.get("_ends_health_theme"),
-            "theme": item.get("_ends_theme"),
-            "purpose": item.get("_ends_purpose"),
-            "provenance": item.get("_ends_provenance"),
-            "publisher": item.get("_ends_publisher"),
-            "organization": item.get("_ends_organization"),
-            "language": item.get("_ends_language"),
-            "version": item.get("_ends_version"),
-            "number_of_records": item.get("_ends_num_records"),
-            "applicable_legislation": item.get("_ends_applicable_legislation"),
-        }
-        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
-
-    print(f"[ENDS] Datasets válidos: {len(ids)}")
-    indexar_en_qdrant(model, ids, titulos, descripciones, extras_titles, extras_desc, qdrant_url, qdrant_api_key)
-
-    return total_recibidos, len(ids)
-
-
-# ================================================================
 # TASK PRINCIPAL
 # ================================================================
 def ejecutar_indexacion_clio(**context):
@@ -927,10 +734,6 @@ def ejecutar_indexacion_clio(**context):
             "AgrospAI",
             lambda: indexar_agrospai(model, clio_qdrant_url, clio_qdrant_api_key),
         ),
-        (
-            "ENDS",
-            lambda: indexar_ends(model, clio_qdrant_url, clio_qdrant_api_key),
-        ),
     ]
 
     for nombre, fn in indexadores:
@@ -988,7 +791,6 @@ with DAG(
     start_date=datetime(2024, 2, 16),
     schedule="@monthly",
     catchup=False,
-    max_active_runs=1,
     tags=["initialization", "clio", "indexer"],
 ) as dag:
 
