@@ -65,6 +65,10 @@ db = DbEngine()
 semantic = SemanticEngine(SEMANTIC_MODEL_NAME, db, generative, logbus)
 search = SearchEngine(db, generative, semantic, logbus)
 
+@app.on_event("shutdown")
+def shutdown_event():
+    db.close()
+
 
 @app.middleware("http")
 async def request_logging_middleware(request: Request, call_next):
