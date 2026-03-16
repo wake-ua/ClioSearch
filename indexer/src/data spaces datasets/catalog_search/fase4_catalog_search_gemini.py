@@ -91,9 +91,9 @@ DELAY_BETWEEN_SPACES = 5
 # Tiempo máximo que el agente puede estar navegando por un espacio (segundos)
 AGENT_TIMEOUT = 120
 
-# Si True, solo procesa los espacios que en fases anteriores NO eran "MUY PROBABLE"
-# útil para no repetir trabajo ya hecho
-SKIP_ALREADY_CONFIRMED = True
+# Solo procesa los espacios que en fases anteriores SÍ eran "MUY PROBABLE"
+# El agente los verifica uno a uno para confirmar si realmente tienen catálogo
+ONLY_PROBABLE = True
 
 # ─── Prompt del agente ──────────────────────────────────────────────────────
 # Este es el texto que le enviamos al agente para que sepa qué buscar.
@@ -303,27 +303,20 @@ async def main():
 
     print(f"📋  {len(rows)} espacios cargados desde {os.path.basename(INPUT_FILE)}")
 
-    # Filtrar los que ya están confirmados si se configuró así
-    if SKIP_ALREADY_CONFIRMED:
-        to_process = [r for r in rows if "MUY PROBABLE" not in r.get("verdict_final", r.get("verdict", ""))]
+    # Coger solo los que en fases anteriores ya eran "MUY PROBABLE" para verificarlos
+    if ONLY_PROBABLE:
+        to_process = [r for r in rows if "MUY PROBABLE" in r.get("verdict_final", r.get("verdict", ""))]
         skipped = len(rows) - len(to_process)
         if skipped > 0:
-            print(f"⏭   Saltando {skipped} espacios ya marcados como MUY PROBABLE")
+            print(f"⏭   Ignorando {skipped} espacios sin veredicto MUY PROBABLE en fases anteriores")
     else:
         to_process = rows
 
-    print(f"🔍  Espacios a analizar: {len(to_process)}")
+    print(f"🔍  Espacios a verificar con el agente: {len(to_process)}")
     est_min = len(to_process) * (AGENT_TIMEOUT / 2 + DELAY_BETWEEN_SPACES) / 60
     print(f"⏱   Tiempo estimado: ~{est_min:.0f} minutos (varía según la web de cada espacio)\n")
 
     all_results = []
-
-    # Mapa de los ya confirmados para incluirlos en el output final sin reprocesar
-    confirmed_by_name = {}
-    if SKIP_ALREADY_CONFIRMED:
-        for r in rows:
-            if "MUY PROBABLE" in r.get("verdict_final", r.get("verdict", "")):
-                confirmed_by_name[r.get("name", "")] = r
 
     for i, row in enumerate(to_process, 1):
         name    = row.get("name", "").strip()
@@ -381,28 +374,6 @@ async def main():
         # Pausa entre espacios
         if i < len(to_process):
             time.sleep(DELAY_BETWEEN_SPACES)
-
-    # Añadir los que se saltaron (ya confirmados)
-    for name, row in confirmed_by_name.items():
-        all_results.append({
-            "rank":              row.get("rank", ""),
-            "meta_score":        row.get("meta_score", row.get("score", "")),
-            "name":              row.get("name", ""),
-            "website":           row.get("website", ""),
-            "access":            row.get("access", ""),
-            "stage":             row.get("stage", ""),
-            "status":            row.get("status", ""),
-            "datasets":          row.get("datasets", ""),
-            "fase2_verdict":     row.get("fase2_verdict", row.get("verdict", "")),
-            "fase3_verdict":     row.get("verdict_final", ""),
-            "agent_has_catalog":    True,
-            "agent_confidence":     "HIGH",
-            "agent_catalog_url":    row.get("ddg_catalog_url", row.get("catalog_url", "")),
-            "agent_platform":       "",
-            "agent_datasets_count": 0,
-            "agent_notes":          "Confirmado en fases anteriores, no reprocesado",
-            "verdict_fase4":        "✅ MUY PROBABLE",
-        })
 
     # ─── Guardar resultados ──────────────────────────────────────────────────
     fieldnames = [

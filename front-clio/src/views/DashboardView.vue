@@ -67,7 +67,7 @@ const CHART_BASE = {
 let allRows = [], filteredRows = []
 let mapInstance, clusterGroup
 let sortCol = null, sortDir = 1
-let geoChart, stageChart, sectorChart, statusChart, geoChartDash
+let statusOriginChart, sectorChart, sourceChart, countriesChart
 
 /* ─── UTILS ─────────────────────────────────────── */
 function esc(str) {
@@ -182,13 +182,12 @@ function renderMapMarkers(rows) {
     const loc = getCoords(row)
     if (!loc) return
 
-    const isSpain = loc.type === 'ccaa'
     const [lat, lng] = loc.coords
 
     const marker = L.circleMarker([lat + jitter(), lng + jitter()], {
       radius: 7,
-      fillColor: isSpain ? '#f97316' : '#0d9488',
-      color: isSpain ? '#c2410c' : '#0f766e',
+      fillColor: '#0d9488',
+      color: '#0f766e',
       weight: 1.5,
       fillOpacity: 0.85,
     })
@@ -204,64 +203,11 @@ function renderMapMarkers(rows) {
         ${location  ? `<div class="popup-row"><span>📍</span><span>${esc(location)}</span></div>` : ''}
         ${stage     ? `<div class="popup-row"><span>⚡</span><span>${esc(stage)}</span></div>` : ''}
         ${row.promoter ? `<div class="popup-row"><span>🏛️</span><span style="font-size:0.74rem">${esc(row.promoter)}</span></div>` : ''}
-        ${row.website  ? `<a class="popup-link" href="${row.website}" target="_blank" rel="noopener">Visitar sitio web →</a>` : ''}
+        ${row.website  ? `<a class="popup-link" href="${row.website}" target="_blank" rel="noopener">Visit website →</a>` : ''}
       </div>
     `, { maxWidth: 280 })
 
     clusterGroup.addLayer(marker)
-  })
-}
-
-/* ─── SIDEBAR ───────────────────────────────────── */
-function renderSidebar(rows) {
-  const data = rows || filteredRows
-
-  const stages = { Operational:0, Implementation:0, Preparatory:0, Exploratory:0 }
-  data.forEach(r => { if (r.development_stage && stages[r.development_stage] !== undefined) stages[r.development_stage]++ })
-  document.getElementById('stage-grid').innerHTML = Object.entries(stages).map(([k, v]) => `
-    <div class="stage-card" style="border-top-color:${STAGE_COLORS[k]}">
-      <div class="stage-card-val" style="color:${STAGE_COLORS[k]}">${v}</div>
-      <div class="stage-card-lbl">${k}</div>
-    </div>
-  `).join('')
-
-  const secCount = {}
-  data.forEach(r => {
-    if (r.sector) r.sector.split(';').forEach(s => {
-      const n = normSector(s.trim()); secCount[n] = (secCount[n]||0)+1
-    })
-  })
-  const top10  = Object.entries(secCount).sort((a,b)=>b[1]-a[1]).slice(0,10)
-  const maxSec = top10[0]?.[1] || 1
-  document.getElementById('sector-bars').innerHTML = top10.map(([k, v]) => `
-    <div class="bar-item">
-      <span class="bar-name" title="${k}">${k}</span>
-      <div class="bar-track"><div class="bar-fill" style="width:${(v/maxSec*100).toFixed(0)}%"></div></div>
-      <span class="bar-n">${v}</span>
-    </div>
-  `).join('')
-
-  const geoCount = {}
-  data.forEach(r => {
-    const g = (r.geographical_focus || 'Sin datos').split('(')[0].trim()
-    geoCount[g] = (geoCount[g]||0)+1
-  })
-  const geoEntries = Object.entries(geoCount).sort((a,b)=>b[1]-a[1]).slice(0,6)
-
-  const ctx = document.getElementById('geo-chart').getContext('2d')
-  if (geoChart) geoChart.destroy()
-  geoChart = new window.Chart(ctx, {
-    type: 'doughnut',
-    data: {
-      labels: geoEntries.map(e => e[0]),
-      datasets: [{ data: geoEntries.map(e => e[1]),
-        backgroundColor:['#0d9488','#059669','#2563eb','#7c3aed','#d97706','#dc2626'],
-        borderWidth: 0 }]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { position:'bottom', labels:{ color:'#64748b', font:{size:9, family:'Inter'}, boxWidth:9, padding:6 } } }
-    }
   })
 }
 
@@ -271,7 +217,7 @@ function renderTable(rows) {
   const tbody = document.getElementById('table-body')
 
   if (!data.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="no-rows">No se encontraron resultados con los filtros aplicados.</td></tr>`
+    tbody.innerHTML = `<tr><td colspan="8" class="no-rows">No results found for the applied filters.</td></tr>`
     return
   }
 
@@ -297,18 +243,7 @@ function renderTable(rows) {
 function renderDashCharts(rows) {
   const data = rows || filteredRows
 
-  const stages = {}
-  data.forEach(r => { if (r.development_stage) stages[r.development_stage] = (stages[r.development_stage]||0)+1 })
-  const stageCtx = document.getElementById('stage-chart').getContext('2d')
-  if (stageChart) stageChart.destroy()
-  stageChart = new window.Chart(stageCtx, {
-    type: 'doughnut',
-    data: { labels: Object.keys(stages), datasets:[{ data: Object.values(stages),
-      backgroundColor:[STAGE_COLORS.Operational, STAGE_COLORS.Implementation, STAGE_COLORS.Preparatory, STAGE_COLORS.Exploratory],
-      borderWidth:0 }] },
-    options: { ...CHART_BASE }
-  })
-
+  // --- Top 10 Sectors (horizontal bar) ---
   const secCount = {}
   data.forEach(r => { if (r.sector) r.sector.split(';').forEach(s => { const n = normSector(s.trim()); secCount[n]=(secCount[n]||0)+1 }) })
   const top10  = Object.entries(secCount).sort((a,b)=>b[1]-a[1]).slice(0,10)
@@ -323,25 +258,86 @@ function renderDashCharts(rows) {
     }
   })
 
-  const statusData = {}
-  data.filter(r=>r.status).forEach(r => { statusData[r.status] = (statusData[r.status]||0)+1 })
-  const statusCtx = document.getElementById('status-chart').getContext('2d')
-  if (statusChart) statusChart.destroy()
-  statusChart = new window.Chart(statusCtx, {
-    type: 'pie',
-    data: { labels: Object.keys(statusData), datasets:[{ data: Object.values(statusData), backgroundColor:['#059669','#2563eb','#d97706'], borderWidth:0 }] },
+  // --- Status by Origin (grouped bar) ---
+  const statusValues = ['Operativo', 'En desarrollo', 'Prox operativo']
+  const spainByStatus = { 'Operativo': 0, 'En desarrollo': 0, 'Prox operativo': 0 }
+  const europeByStatus = { 'Operativo': 0, 'En desarrollo': 0, 'Prox operativo': 0 }
+  data.forEach(r => {
+    if (!r.status || !statusValues.includes(r.status)) return
+    if (r.ccaa && r.ccaa.trim()) spainByStatus[r.status]++
+    else europeByStatus[r.status]++
+  })
+  const statusOriginCtx = document.getElementById('status-origin-chart').getContext('2d')
+  if (statusOriginChart) statusOriginChart.destroy()
+  statusOriginChart = new window.Chart(statusOriginCtx, {
+    type: 'bar',
+    data: {
+      labels: statusValues,
+      datasets: [
+        { label: 'Spain', data: statusValues.map(s => spainByStatus[s]), backgroundColor: '#f97316', borderRadius: 4 },
+        { label: 'Rest of Europe', data: statusValues.map(s => europeByStatus[s]), backgroundColor: '#0d9488', borderRadius: 4 },
+      ]
+    },
+    options: {
+      ...CHART_BASE,
+      plugins: { legend: { labels: { color:'#64748b', font:{ size:11, family:'Inter' }, boxWidth:12, padding:10 } } },
+      scales: {
+        x: { ticks:{ color:'#94a3b8' }, grid:{ color:'#f1f5f9' } },
+        y: { ticks:{ color:'#64748b', stepSize:1 }, grid:{ color:'#f1f5f9' } }
+      }
+    }
+  })
+
+  // --- Data Source (doughnut) ---
+  const srcMap = { Radar: 0, CRED: 0, Both: 0, Unknown: 0 }
+  data.forEach(r => {
+    const s = (r.source || '').trim()
+    if (s === 'Radar') srcMap.Radar++
+    else if (s === 'CRED') srcMap.CRED++
+    else if (s === 'CRED + Radar') srcMap.Both++
+    else srcMap.Unknown++
+  })
+  const sourceCtx = document.getElementById('source-chart').getContext('2d')
+  if (sourceChart) sourceChart.destroy()
+  sourceChart = new window.Chart(sourceCtx, {
+    type: 'doughnut',
+    data: {
+      labels: ['Radar', 'CRED', 'Both', 'Unknown'],
+      datasets: [{ data: [srcMap.Radar, srcMap.CRED, srcMap.Both, srcMap.Unknown],
+        backgroundColor: ['#0d9488', '#2563eb', '#7c3aed', '#94a3b8'], borderWidth: 0 }]
+    },
     options: { ...CHART_BASE }
   })
 
-  const geoCount = {}
-  data.forEach(r => { const g = (r.geographical_focus||'Sin datos').split('(')[0].trim(); geoCount[g]=(geoCount[g]||0)+1 })
-  const geoEntries = Object.entries(geoCount).sort((a,b)=>b[1]-a[1]).slice(0,6)
-  const geoDashCtx = document.getElementById('geo-chart-dash').getContext('2d')
-  if (geoChartDash) geoChartDash.destroy()
-  geoChartDash = new window.Chart(geoDashCtx, {
-    type: 'doughnut',
-    data: { labels: geoEntries.map(e=>e[0]), datasets:[{ data: geoEntries.map(e=>e[1]), backgroundColor:PALETTE, borderWidth:0 }] },
-    options: { ...CHART_BASE }
+  // --- Top Countries (horizontal bar) ---
+  const countryMap = {}
+  data.forEach(r => {
+    if (r.ccaa && r.ccaa.trim()) {
+      countryMap['Spain'] = (countryMap['Spain'] || 0) + 1
+    } else if (r.countries && r.countries.trim()) {
+      r.countries.split(';').map(c => c.trim()).filter(Boolean).forEach(c => {
+        countryMap[c] = (countryMap[c] || 0) + 1
+      })
+    }
+  })
+  const sortedCountries = Object.entries(countryMap).sort((a, b) => b[1] - a[1]).slice(0, 10)
+  const countriesCtx = document.getElementById('countries-chart').getContext('2d')
+  if (countriesChart) countriesChart.destroy()
+  countriesChart = new window.Chart(countriesCtx, {
+    type: 'bar',
+    data: {
+      labels: sortedCountries.map(e => e[0]),
+      datasets: [{ data: sortedCountries.map(e => e[1]),
+        backgroundColor: sortedCountries.map(e => e[0] === 'Spain' ? '#f97316' : '#0d9488'),
+        borderRadius: 4 }]
+    },
+    options: { ...CHART_BASE, indexAxis: 'y',
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks:{ color:'#94a3b8' }, grid:{ color:'#f1f5f9' } },
+        y: { ticks:{ color:'#64748b', font:{ size:10 } }, grid:{ display: false } }
+      }
+    }
   })
 }
 
@@ -368,7 +364,6 @@ function applyFilters() {
 
   if (sortCol) doSort(sortCol, false)
   renderMapMarkers(filteredRows)
-  renderSidebar(filteredRows)
   renderTable(filteredRows)
   renderDashCharts(filteredRows)
   updateKPIs(filteredRows)
@@ -417,7 +412,6 @@ function initDashboard() {
   populateFilters()
   updateKPIs()
   initMap()
-  renderSidebar()
   renderTable()
   renderDashCharts()
 }
@@ -446,11 +440,10 @@ onUnmounted(() => {
     mapInstance = null
     clusterGroup = null
   }
-  if (geoChart)     { geoChart.destroy();     geoChart = null }
-  if (stageChart)   { stageChart.destroy();   stageChart = null }
-  if (sectorChart)  { sectorChart.destroy();  sectorChart = null }
-  if (statusChart)  { statusChart.destroy();  statusChart = null }
-  if (geoChartDash) { geoChartDash.destroy(); geoChartDash = null }
+  if (statusOriginChart) { statusOriginChart.destroy(); statusOriginChart = null }
+  if (sectorChart)       { sectorChart.destroy();       sectorChart = null }
+  if (sourceChart)       { sourceChart.destroy();       sourceChart = null }
+  if (countriesChart)    { countriesChart.destroy();    countriesChart = null }
   allRows = []; filteredRows = []
   sortCol = null; sortDir = 1
 })
@@ -459,33 +452,15 @@ onUnmounted(() => {
 <template>
 <div id="ds-app">
 
-  <!-- HERO -->
-  <div class="ds-hero">
-    <div class="ds-hero-inner">
-      <div class="ds-hero-badge">
-        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-        European Data Initiatives Observatory
-      </div>
-      <h1>Data Spaces Directory</h1>
-      <p>Explora el ecosistema europeo de espacios de datos: iniciativas, sectores, etapas de desarrollo y alcance geográfico.</p>
-      <div class="ds-kpi-row">
-        <div class="ds-kpi-card"><div class="ds-kpi-val" id="kpi-total">—</div><div class="ds-kpi-lbl">Iniciativas</div></div>
-        <div class="ds-kpi-card"><div class="ds-kpi-val" id="kpi-spain">—</div><div class="ds-kpi-lbl">España</div></div>
-        <div class="ds-kpi-card"><div class="ds-kpi-val" id="kpi-europe">—</div><div class="ds-kpi-lbl">Europa</div></div>
-        <div class="ds-kpi-card"><div class="ds-kpi-val" id="kpi-operational">—</div><div class="ds-kpi-lbl">Operativos</div></div>
-      </div>
-    </div>
-  </div>
-
   <!-- TABS -->
   <div class="ds-tabs-bar">
     <button class="ds-tab-btn active" id="ds-tab-map" @click="switchTab('map')">
       <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg>
-      Mapa
+      Map
     </button>
     <button class="ds-tab-btn" id="ds-tab-table" @click="switchTab('table')">
       <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M14 3h7v7"/><path d="M21 3 9 15"/></svg>
-      Tabla completa
+      Full Table
     </button>
     <button class="ds-tab-btn" id="ds-tab-dashboard" @click="switchTab('dashboard')">
       <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
@@ -495,43 +470,29 @@ onUnmounted(() => {
 
   <!-- FILTERS -->
   <div class="ds-filters-bar">
-    <span class="ds-fl">Filtrar:</span>
-    <input class="ds-fi" id="f-search" type="text" placeholder="Buscar por nombre, sector, promotor…">
-    <select class="ds-fs" id="f-sector"  @change="applyFilters()"><option value="">Todos los sectores</option></select>
-    <select class="ds-fs" id="f-stage"   @change="applyFilters()"><option value="">Todas las etapas</option></select>
-    <select class="ds-fs" id="f-status"  @change="applyFilters()"><option value="">Todos los estados</option></select>
+    <span class="ds-fl">Filter:</span>
+    <input class="ds-fi" id="f-search" type="text" placeholder="Search by name, sector, promoter…">
+    <select class="ds-fs" id="f-sector"  @change="applyFilters()"><option value="">All sectors</option></select>
+    <select class="ds-fs" id="f-stage"   @change="applyFilters()"><option value="">All stages</option></select>
+    <select class="ds-fs" id="f-status"  @change="applyFilters()"><option value="">All statuses</option></select>
     <select class="ds-fs" id="f-origin"  @change="applyFilters()">
-      <option value="">Todos los orígenes</option>
-      <option value="spain">🇪🇸 España (CCAA)</option>
-      <option value="europe">🇪🇺 Europa</option>
+      <option value="">All origins</option>
+      <option value="spain">🇪🇸 Spain (CCAA)</option>
+      <option value="europe">🇪🇺 Europe</option>
     </select>
-    <button class="ds-clear-btn" @click="clearFilters()">✕ Limpiar filtros</button>
-    <span class="ds-result-count">Mostrando <b id="count-showing">—</b> de <b id="count-total">—</b></span>
+    <button class="ds-clear-btn" @click="clearFilters()">✕ Clear filters</button>
+    <span class="ds-result-count">Showing <b id="count-showing">—</b> of <b id="count-total">—</b></span>
   </div>
 
   <!-- MAP PANEL -->
   <div id="ds-map-panel" class="ds-tab-panel active ds-map-panel">
+    <div class="ds-map-kpi-row">
+      <div class="ds-kpi-card"><div class="ds-kpi-val" id="kpi-total">—</div><div class="ds-kpi-lbl">Initiatives</div></div>
+      <div class="ds-kpi-card"><div class="ds-kpi-val" id="kpi-spain">—</div><div class="ds-kpi-lbl">Spain</div></div>
+      <div class="ds-kpi-card"><div class="ds-kpi-val" id="kpi-europe">—</div><div class="ds-kpi-lbl">Rest of Europe</div></div>
+      <div class="ds-kpi-card"><div class="ds-kpi-val" id="kpi-operational">—</div><div class="ds-kpi-lbl">Operational</div></div>
+    </div>
     <div id="ds-map"></div>
-    <aside class="ds-map-sidebar">
-      <div class="ds-ms-section">
-        <div class="ds-ms-title">Leyenda</div>
-        <div class="ds-legend-row"><span class="ds-legend-dot" style="background:#f97316"></span>España (por CCAA)</div>
-        <div class="ds-legend-row"><span class="ds-legend-dot" style="background:#0d9488"></span>Europa (por país)</div>
-        <div class="ds-legend-row"><span class="ds-legend-dot" style="background:#94a3b8"></span>Sin ubicación exacta</div>
-      </div>
-      <div class="ds-ms-section">
-        <div class="ds-ms-title">Etapa de desarrollo</div>
-        <div class="ds-stage-grid" id="stage-grid"></div>
-      </div>
-      <div class="ds-ms-section">
-        <div class="ds-ms-title">Top sectores</div>
-        <div id="sector-bars"></div>
-      </div>
-      <div class="ds-ms-section">
-        <div class="ds-ms-title">Alcance geográfico</div>
-        <div class="ds-chart-wrap"><canvas id="geo-chart"></canvas></div>
-      </div>
-    </aside>
   </div>
 
   <!-- TABLE PANEL -->
@@ -540,14 +501,14 @@ onUnmounted(() => {
       <table>
         <thead>
           <tr>
-            <th @click="sortTable('name')" id="th-name">Nombre</th>
+            <th @click="sortTable('name')" id="th-name">Name</th>
             <th @click="sortTable('sector')" id="th-sector">Sector</th>
-            <th @click="sortTable('development_stage')" id="th-development_stage">Etapa</th>
-            <th @click="sortTable('status')" id="th-status">Estado</th>
-            <th>Ubicación</th>
-            <th @click="sortTable('geographical_focus')" id="th-geographical_focus">Alcance</th>
-            <th>Promotor</th>
-            <th>Web</th>
+            <th @click="sortTable('development_stage')" id="th-development_stage">Stage</th>
+            <th @click="sortTable('status')" id="th-status">Status</th>
+            <th>Location</th>
+            <th @click="sortTable('geographical_focus')" id="th-geographical_focus">Scope</th>
+            <th>Promoter</th>
+            <th>Website</th>
           </tr>
         </thead>
         <tbody id="table-body"></tbody>
@@ -559,20 +520,20 @@ onUnmounted(() => {
   <div id="ds-dashboard-panel" class="ds-tab-panel">
     <div class="ds-dash-grid">
       <div class="ds-dash-card">
-        <div class="ds-dash-card-title">Distribución por etapa</div>
-        <div class="ds-dash-chart-wrap"><canvas id="stage-chart"></canvas></div>
-      </div>
-      <div class="ds-dash-card">
-        <div class="ds-dash-card-title">Top 10 sectores</div>
+        <div class="ds-dash-card-title">Top 10 Sectors</div>
         <div class="ds-dash-chart-wrap"><canvas id="sector-chart"></canvas></div>
       </div>
       <div class="ds-dash-card">
-        <div class="ds-dash-card-title">Estado (iniciativas españolas)</div>
-        <div class="ds-dash-chart-wrap"><canvas id="status-chart"></canvas></div>
+        <div class="ds-dash-card-title">Status by Origin</div>
+        <div class="ds-dash-chart-wrap"><canvas id="status-origin-chart"></canvas></div>
       </div>
       <div class="ds-dash-card">
-        <div class="ds-dash-card-title">Alcance geográfico</div>
-        <div class="ds-dash-chart-wrap"><canvas id="geo-chart-dash"></canvas></div>
+        <div class="ds-dash-card-title">Data Source</div>
+        <div class="ds-dash-chart-wrap"><canvas id="source-chart"></canvas></div>
+      </div>
+      <div class="ds-dash-card">
+        <div class="ds-dash-card-title">Top Countries</div>
+        <div class="ds-dash-chart-wrap"><canvas id="countries-chart"></canvas></div>
       </div>
     </div>
   </div>
@@ -608,38 +569,7 @@ onUnmounted(() => {
   color: var(--ds-text);
 }
 
-/* ── HERO ─────────────────────────────────────── */
-.ds-hero {
-  background: white;
-  border-bottom: 1px solid var(--ds-slate-200);
-}
-.ds-hero-inner {
-  max-width: 1280px; margin: 0 auto;
-  padding: 2.5rem 1.5rem 2rem;
-  text-align: center;
-}
-.ds-hero-badge {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: var(--ds-teal-bg);
-  color: var(--ds-teal-dark);
-  border: 1px solid #99f6e4;
-  border-radius: 999px;
-  padding: 0.3rem 0.9rem;
-  font-size: 0.78rem; font-weight: 500;
-  margin-bottom: 1rem;
-}
-.ds-hero h1 {
-  font-size: 1.875rem; font-weight: 700;
-  color: var(--ds-text); margin-bottom: 0.5rem;
-}
-.ds-hero p {
-  color: var(--ds-text-muted); font-size: 0.95rem;
-  max-width: 520px; margin: 0 auto 1.5rem;
-  line-height: 1.6;
-}
-.ds-kpi-row {
-  display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap;
-}
+/* ── KPI CARDS ────────────────────────────────── */
 .ds-kpi-card {
   background: var(--ds-slate-50);
   border: 1px solid var(--ds-slate-200);
@@ -661,7 +591,6 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--ds-slate-200);
   display: flex; align-items: center;
   padding: 0 1.5rem; gap: 0.25rem;
-  position: sticky; top: 56px; z-index: 100;
 }
 .ds-tab-btn {
   display: flex; align-items: center; gap: 6px;
@@ -708,39 +637,16 @@ onUnmounted(() => {
 
 /* MAP */
 .ds-map-panel { display: none; height: calc(100vh - 220px); }
-.ds-map-panel.active {
-  display: grid !important;
-  grid-template-columns: 1fr 280px;
+.ds-map-panel.active { display: flex !important; flex-direction: column; }
+.ds-map-kpi-row {
+  display: flex; gap: 0.75rem; flex-wrap: wrap;
+  padding: 0.75rem 1.5rem;
+  background: white; border-bottom: 1px solid var(--ds-slate-200);
+  flex-shrink: 0;
 }
-#ds-map { height: 100%; }
-
-.ds-map-sidebar {
-  background: white; border-left: 1px solid var(--ds-slate-200);
-  overflow-y: auto; overflow-x: hidden;
-}
-.ds-ms-section { padding: 1rem 1.1rem; border-bottom: 1px solid var(--ds-slate-100); }
-.ds-ms-title {
-  font-size: 0.65rem; font-weight: 700;
-  text-transform: uppercase; letter-spacing: 0.1em;
-  color: var(--ds-text-muted); margin-bottom: 0.75rem;
-}
-.ds-legend-row { display: flex; align-items: center; gap: 8px; margin-bottom: 0.5rem; font-size: 0.8rem; color: var(--ds-slate-600); }
-.ds-legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
-
-.ds-stage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-.stage-card {
-  background: var(--ds-slate-50); border: 1px solid var(--ds-slate-200);
-  border-radius: 8px; padding: 0.55rem 0.65rem; border-top-width: 2px;
-}
-.stage-card-val { font-size: 1.2rem; font-weight: 700; line-height: 1; }
-.stage-card-lbl { font-size: 0.62rem; color: var(--ds-text-muted); margin-top: 2px; }
-
-.bar-item { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.45rem; }
-.bar-name { font-size: 0.71rem; color: var(--ds-slate-600); min-width: 100px; max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar-track { flex: 1; height: 4px; background: var(--ds-slate-200); border-radius: 2px; overflow: hidden; }
-.bar-fill { height: 100%; border-radius: 2px; background: var(--ds-teal); transition: width 0.5s ease; }
-.bar-n { font-size: 0.69rem; color: var(--ds-text-muted); min-width: 22px; text-align: right; }
-.ds-chart-wrap { position: relative; height: 160px; }
+.ds-map-kpi-row .ds-kpi-card { padding: 0.4rem 1rem; min-width: 90px; }
+.ds-map-kpi-row .ds-kpi-val { font-size: 1.2rem; }
+#ds-map { width: 100%; flex: 1; }
 
 /* TABLE */
 #ds-table-panel.active { display: block; }
@@ -813,9 +719,4 @@ td.name-col a:hover { text-decoration: underline; }
 #ds-app ::-webkit-scrollbar { width: 5px; height: 5px; }
 #ds-app ::-webkit-scrollbar-track { background: var(--ds-slate-100); }
 #ds-app ::-webkit-scrollbar-thumb { background: var(--ds-slate-300); border-radius: 3px; }
-
-@media (max-width: 768px) {
-  .ds-map-panel.active { grid-template-columns: 1fr !important; }
-  .ds-map-sidebar { display: none; }
-}
 </style>
