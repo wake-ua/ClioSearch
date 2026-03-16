@@ -1,12 +1,15 @@
 # Script para la gestión del acceso a Qdrant
 import logging
 import requests
+from requests.adapters import HTTPAdapter
 
 # Importación del config del servicio (estructura actual: src/search)
 from search.config import (
     QDRANT_URL,
     QDRANT_API_KEY,
     CACERT_PATH,
+    QDRANT_HTTP_POOL_CONNECTIONS,
+    QDRANT_HTTP_POOL_MAXSIZE,
 )
 
 # Verificación TLS para requests
@@ -98,6 +101,13 @@ class DbEngine:
 
     def _initialize(self):
         self.session = requests.Session()
+        adapter = HTTPAdapter(
+            pool_connections=QDRANT_HTTP_POOL_CONNECTIONS,
+            pool_maxsize=QDRANT_HTTP_POOL_MAXSIZE,
+            pool_block=True,
+        )
+        self.session.mount("http://", adapter)
+        self.session.mount("https://", adapter)
         self.headers = {
             "Content-Type": "application/json",
             "api-key": QDRANT_API_KEY,
@@ -120,6 +130,10 @@ class DbEngine:
 
     def get_all_collections(self):
         return self.collections
+
+    def close(self):
+        if getattr(self, "session", None):
+            self.session.close()
 
     # Cuenta los elementos de una colección
     def _count_collection(self, collection_name):

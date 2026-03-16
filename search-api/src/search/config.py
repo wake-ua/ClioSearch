@@ -57,6 +57,9 @@ def getenv_bool(name: str, default=False):
 # Qdrant
 QDRANT_URL = os.getenv("QDRANT_URL", "http://qdrant:6333")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "")
+# Límites del pool HTTP cliente -> Qdrant (evita apertura descontrolada de sockets)
+QDRANT_HTTP_POOL_CONNECTIONS = int(os.getenv("QDRANT_HTTP_POOL_CONNECTIONS", "16"))
+QDRANT_HTTP_POOL_MAXSIZE = int(os.getenv("QDRANT_HTTP_POOL_MAXSIZE", "32"))
 
 # OpenAI
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
