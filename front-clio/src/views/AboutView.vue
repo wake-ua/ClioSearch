@@ -66,6 +66,16 @@ const DSList = [
     n_datasets: '50+',
     img_path: 'https://agrospai.udl.cat/en/img/logo.svg',
     categories: ['Agriculture', 'AI', 'Research', 'Open Data']
-  }
+  },
+  {
+  name: 'ForestDS',
+  founder: 'Forest Science and Technology Centre of Catalonia (CTFC)',
+  description: 'An ecosystem that promotes interoperability and data accessibility, facilitating the exchange of information for strategic sectors such as forestry, bioeconomy, water management, energy, environment, and fire prevention.',
+  url: 'https://forestds.ctfc.cat/landing',
+  tech: 'Gaia-X',
+  n_datasets: '30+',
+  img_path: 'https://ctfc-imagenes.s3.eu-west-1.amazonaws.com/logos/logoForestDS.png',
+  categories: ['Environment', 'Biodiversity']
+}
 ]
 </script>
