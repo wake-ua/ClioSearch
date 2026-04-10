@@ -20,11 +20,15 @@ Create these repository secrets in `Settings -> Secrets and variables -> Actions
 
 Inside `DEPLOY_PATH`, the workflow executes:
 
-1. `git fetch origin main`
-2. `git checkout main`
-3. `git pull --ff-only origin main`
+1. `git fetch --prune origin main`
+2. `git checkout -f main`
+3. `git reset --hard origin/main`
 4. `docker compose up -d --build --remove-orphans`
 5. `docker compose ps`
+
+The deploy is **source-of-truth from `origin/main`**:
+- Tracked local changes on the server are discarded during deploy.
+- Untracked files are kept (for example local `.env` files).
 
 ## Server Requirements
 
@@ -32,4 +36,3 @@ Inside `DEPLOY_PATH`, the workflow executes:
 - The repository already cloned in `DEPLOY_PATH`.
 - `indexer/.env` and `search-api/.env` present on the server.
 - SSH key-based login enabled for `SSH_USER`.
-

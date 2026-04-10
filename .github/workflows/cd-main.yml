@@ -29,9 +29,9 @@ jobs:
 
             cd "${{ secrets.DEPLOY_PATH }}"
 
-            git fetch origin main
-            git checkout main
-            git pull --ff-only origin main
+            git fetch --prune origin main
+            git checkout -f main
+            git reset --hard origin/main
 
             docker compose up -d --build --remove-orphans
             docker compose ps
