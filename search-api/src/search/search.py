@@ -3,6 +3,8 @@ import pickle
 import re
 import time
 
+from sentence_transformers import SentenceTransformer
+
 # Importación de componentes del buscador (estructura actual: src/search)
 from search.config import (
     FLAG_ADICIONAL_GENERATIVO,
@@ -28,6 +30,11 @@ RESPUESTA_ADICIONAL = (
     ""
 )
 RESPUESTA_NO_RESULTADOS = "<p>Unfortunately, we do not currently have those data.</p>"
+
+# Modelo fijo para el clasificador de queries — NO cambiar.
+# El pickle fue entrenado con este modelo (384 dims) y no es regenerable.
+# Es independiente del modelo principal de embeddings semánticos.
+CLASSIFIER_MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 # ==============================================================================================================================
 
 
@@ -42,6 +49,13 @@ class SearchEngine:
 
         # Cargamos el clasificador de intención
         self.query_classifier = pickle.load(open(QUERY_CLASSIFIER_PATH, "rb"))
+
+        # Modelo dedicado exclusivamente al clasificador.
+        # Debe ser siempre paraphrase-multilingual-MiniLM-L12-v2 (384 dims)
+        # para que sea compatible con el pickle. No usar self.semantic.model aquí.
+        self.logger.info("[CLASSIFIER] Loading classifier model: %s", CLASSIFIER_MODEL_NAME)
+        self.classifier_model = SentenceTransformer(CLASSIFIER_MODEL_NAME)
+        self.logger.info("[CLASSIFIER] Classifier model loaded OK")
 
         self.pesos = SCORES_PESOS
         self.umbral_similitud = UMBRAL_SIMILITUD
@@ -116,7 +130,9 @@ class SearchEngine:
         self.logger.info("[SEARCH] query=%s", text)
         ini_query = time.time()
 
-        query_type = self.query_classifier.predict(self.semantic.model.encode([text])).tolist()[0]
+        # Usamos classifier_model (384 dims, fijo) en lugar de self.semantic.model
+        # para que sea compatible con el pickle del clasificador SVC.
+        query_type = self.query_classifier.predict(self.classifier_model.encode([text])).tolist()[0]
 
         self.logger.info(
             "[SEARCH] query_type=%s classify_duration_s=%.3f",
