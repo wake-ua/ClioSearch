@@ -26,8 +26,8 @@
       <span>{{ solucion.entidad }}</span>
     </div>
 
-    <p class="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-600">
-      {{ solucion.descripcion || 'Sin descripción disponible.' }}
+    <p class="mt-2 text-sm leading-relaxed text-slate-600">
+      {{ solucion.descripcion || 'No description available.' }}
     </p>
 
     <div v-if="solucion.propuesta_de_valor" class="mt-3">
@@ -42,6 +42,11 @@
           {{ item }}
         </li>
       </ul>
+    </div>
+
+    <div v-if="solucion.sobre_la_entidad" class="mt-3 rounded-lg bg-slate-50 px-3 py-2">
+      <p class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">About the entity</p>
+      <p class="text-xs leading-relaxed text-slate-600">{{ solucion.sobre_la_entidad }}</p>
     </div>
 
     <div v-if="solucion.url_herramienta" class="mt-4 flex items-center border-t border-slate-100 pt-4">
@@ -73,7 +78,6 @@ const propuestaItems = computed(() =>
     .split('|')
     .map((s) => s.trim())
     .filter(Boolean)
-    .slice(0, 4)
 )
 
 const openUrl = (url) => {

@@ -246,7 +246,7 @@ const showMobileFilters = ref(false)
         </div>
 
         <!-- Grid de cards -->
-        <div v-else-if="filtered.length > 0" class="grid gap-4 sm:grid-cols-2">
+        <div v-else-if="filtered.length > 0" class="space-y-4">
           <SolutionCard
             v-for="(solucion, i) in filtered"
             :key="i"
