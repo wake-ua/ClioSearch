@@ -44,22 +44,14 @@
       </ul>
     </div>
 
-    <div class="mt-4 flex items-center gap-2 border-t border-slate-100 pt-4">
+    <div v-if="solucion.url_herramienta" class="mt-4 flex items-center border-t border-slate-100 pt-4">
       <button
-        v-if="solucion.url_herramienta"
         type="button"
         class="inline-flex h-8 flex-1 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
         @click="openUrl(solucion.url_herramienta)"
       >
         Visit tool
         <SquareArrowOutUpRight class="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        class="inline-flex h-8 items-center justify-center rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-        @click="openUrl(solucion.url_detalle)"
-      >
-        View on CRED
       </button>
     </div>
   </article>
