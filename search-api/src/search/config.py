@@ -104,7 +104,7 @@ DESACTIVAR_CACHE_REDIS = getenv_bool("DESACTIVAR_CACHE_REDIS", default=True)
 # Modelo de embeddings semánticos
 SEMANTIC_MODEL_NAME = os.getenv(
     "SEMANTIC_MODEL_NAME",
-    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    "microsoft/harrier-oss-v1-0.6b"
 )
 
 # Pesos para ranking de resultados
