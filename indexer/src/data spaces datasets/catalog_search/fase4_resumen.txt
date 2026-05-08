@@ -1,0 +1,77 @@
+=================================================================
+  FASE 4 - RESUMEN FINAL (agente web + Gemini)
+  Ejecutado: 2026-03-16 14:24
+=================================================================
+
+DISTRIBUCIÓN DE VEREDICTOS:
+  ✅ MUY PROBABLE                 →  60 espacios
+  ❌ NO DETECTADO                 →  18 espacios
+  ⚪ SIN URL                      →   2 espacios
+
+✅ CON CATÁLOGO MUY PROBABLE (60):
+-----------------------------------------------------------------
+  Data Space Traffic Measurements               https://www.vlaanderen.be/vlaamse-smart-data-space
+  AGROSPAI | AgrospAI                           https://agrospai.udl.cat/ | https://agrospai.udl.c
+  Public Procurement Data Space (PPDS)          https://single-market-economy.ec.europa.eu/single-
+  Common European Data Space for Cultural Herit https://www.dataspace-culturalheritage.eu/en
+  DianShu                                       https://dianshudata.com
+  Green Deal Dataspace                          https://green-deal-dataspace.eu/
+  EONA-X                                        https://eona-x.eu/
+  OMEGA-X                                       https://omega-x.eu
+  Pontus-X                                      https://pontus-x.eu
+  ACCURATE                                      https://accurateproject.eu/
+  Automotive Data Marketplace - Agora data-Mark https://www.iot-catalogue.com/trends/8bf43cebf532f
+  Automotive Data Marketplace - Fleet Managers  https://www.iot-catalogue.com/trends/8bf43cebf532f
+  Automotive Data Marketplace - Insurance Compa https://www.iot-catalogue.com/trends/8bf43cebf532f
+  Dataspace Lab                                 https://www.cofinity-x.com/de/dataspace-lab
+  ENACT Cognitive Computing Continuum (CCC) Dat https://enact-horizon.eu/
+  Horizontal Supply Chain Collaboration         https://internationaldataspaces.org/usecases/sick/
+  Smart Connected Supplier Network - Market 4.0 https://smart-connected-supplier-network.gitbook.i
+  Automotive Data Marketplace                   https://www.iot-catalogue.com/trends/8bf43cebf532f
+  Danger spots in traffic                       https://mobility-dataspace.eu/use-cases
+  European Data Space for Smart Communities (DS https://www.ds4sscc.eu/
+  Intelligent Urban Ecosystem for Human centric https://mobility-dataspace.eu/use-cases
+  KI Marktplatz (AI Marketplace)                https://www.sintef.no/projectweb/maritime-data-spa
+  Living Digital Twin                           https://mobility-dataspace.eu/use-cases
+  Maritime Data Space                           https://www.sintef.no/projectweb/maritime-data-spa
+  PrepDSpace4Mobility                           https://mobilitydataspace-csa.eu/
+  Smart Factory Web                             https://internationaldataspaces.org/usecases/smart
+  Sovity Data Space                             https://sovity.de/de/start/
+  The Once-Only Technical System (OOTS)         https://ec.europa.eu/digital-building-blocks/sites
+  Catena-X                                      https://catena-x.net/en/
+  COOPERANTS                                    https://cooperants.de/
+  DASLOGIS - Dutch Data Spaces for Logistics    https://www.dinalog.nl/project/daslogis-developmen
+  DATAlife. Dem. Multisectorial                 https://dataspace.cesga.es/es
+  DMI                                           https://ishare.eu/home/ecosystem/ishare-in-data-sp
+  DSGO                                          https://ishare.eu/home/ecosystem/ishare-in-data-sp
+  EUHubs4Data (EUH4D)                           https://euhubs4data.eu/
+  FAIR Data Spaces                              https://www.nfdi.de/fair-data-spaces/?lang=en
+  iDDEN, International Dairy Data Exchange Netw idden.org
+  Industrial Additive Manufacturing Services    https://internationaldataspaces.org/usecases/ibm-t
+  Intelligent Washing Machine                   https://internationaldataspaces.org/adopt/data-spa
+  MobiSpaces                                    https://mobispaces.eu/
+  OmicSpace: Federated Platform for Multimodal  https://omicspace.iislafe.es/en/home/
+  ONCITE                                        https://internationaldataspaces.org/usecases/germa
+  SUDC - Unattended Delivery & Collection       https://i4trust.org/experiments/scaling-up/
+  Supply Chain Manager                          https://internationaldataspaces.org/usecases/suppl
+  The Green Deal Data Space Foundation and its  https://www.greatproject.eu/
+  TOURILAB DATA SPACE                           https://tourilab.com/dataspace/
+  Trusted Data Sharing in Smart Cities          https://internationaldataspaces.org/usecases/vastu
+  Wind Energy Generation Data Space             https://internationaldataspaces.org/adopt/data-spa
+  Agriculture robot fleets and AI -as-a-service https://flexigrobots-h2020.eu/, https://www.idsa-f
+  AgriSpace4Trust                               https://i4trust.org/wp-content/uploads/AgriSpace4T
+  BENTELER Predective Maintenance and Service o https://www.iot-catalogue.com/trends/8bf43cebf532f
+  CO2-Mute                                      https://i4trust.org/wp-content/uploads/CO2-Mute-i4
+  COLDS                                         https://www.clcircular.com/colds-shared-data-space
+  DARE                                          https://i4trust.org/wp-content/uploads/DARE-i4Trus
+  Data and service marketplace for energy flexi https://www.resonance-project.eu/
+  Defense Data Space                            https://www.tno.nl/nl/newsroom/2021/09/fedice-eenv
+  DEPLOYTOUR                                    www.deploytour.eu
+  DTaaS4aero                                    https://i4trust.org/wp-content/uploads/DTaaS4aero-
+  DV4CUL                                        https://i4trust.org/wp-content/uploads/DV4CUL-i4Tr
+  EDMS                                          https://mobility-dataspace.es/
+
+📄 Resultados completos : c:\Users\Selles\git\ClioSearch\indexer\src\data spaces datasets\catalog_search\fase4_resultados.csv
+📄 Solo hits            : c:\Users\Selles\git\ClioSearch\indexer\src\data spaces datasets\catalog_search\fase4_catalogo_final.csv
+📄 Este resumen         : c:\Users\Selles\git\ClioSearch\indexer\src\data spaces datasets\catalog_search\fase4_resumen.txt
+=================================================================

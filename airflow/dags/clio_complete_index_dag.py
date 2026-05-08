@@ -1,10 +1,13 @@
 """
 DAG de indexación completa de datasets de CLIO en Qdrant.
-Indexa 4 espacios de datos de forma secuencial:
+Indexa 7 espacios de datos de forma secuencial:
   1. Heleade      (Federated Catalog)
   2. datos.gob.es (Linked Data API)
   3. VegDS        (API pública)
   4. AgrospAI     (Aquarius / Pontus-X)
+  5. NEREIDAS     (EDC Catalog API — Espacio de Datos Marinos, UM)
+  6. ForestDS     (ArcGIS Hub DCAT-AP 3.0 — CTFC)
+  7. EPData       (DCAT-AP/JSON-LD — Europa Press, acceso con Bearer token)
 
 Si uno falla, se loguea el error y se continúa con el resto.
 Al final se muestra un resumen total y por espacio de datos.
@@ -32,7 +35,8 @@ from airflow.sdk import Variable
 # ================================================================
 DEBUG = True
 MODEL_TO_16 = True
-MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+# ── CAMBIO: nuevo modelo de embeddings ──────────────────────────
+MODEL_NAME = "microsoft/harrier-oss-v1-0.6b"
 MODEL_MAX_TOKENS = 512
 
 CHARS_PER_TOKEN = 4
@@ -46,6 +50,9 @@ COL_TIT = "titulos"
 COL_DESC = "descripciones"
 COL_CAB = "cabeceras"
 COL_CON = "contenidos"
+
+# ── CAMBIO: tamaño de vector actualizado a 1024 ─────────────────
+VECTOR_SIZE = 1024
 
 # URLs externas (APIs públicas — hardcodeadas)
 DATOS_GOB_BASE_URL    = "http://datos.gob.es/apidata/catalog/dataset"
@@ -65,6 +72,17 @@ AGROSPAI_PORTAL_BASE  = "https://portal.agrospai.udl.cat/asset"
 AGROSPAI_TAG          = "agrospai"
 
 HELEADE_PORTAL_BASE = "https://dataspace.heleade.iuii.ua.es"
+
+NEREIDAS_CATALOG_URL  = "https://nereidas.um.es/api/v1/edc/public/catalog"
+NEREIDAS_PORTAL_BASE  = "https://nereidas.um.es/catalogo"
+
+FORESTDS_DCAT_URL    = "https://forestds-ctfc.hub.arcgis.com/api/feed/dcat-ap/3.0.0.json"
+FORESTDS_ITEMS_URL   = "https://www.arcgis.com/sharing/rest/content/items/{item_id}"
+FORESTDS_PORTAL_BASE = "https://forestds-ctfc.hub.arcgis.com"
+
+EPDATA_API_BASE      = "https://api.epdata.es"
+EPDATA_PORTAL_BASE   = "https://www.epdata.es"
+EPDATA_USER_AGENT    = "CLIO-Indexer/1.0 (iuii.ua.es)"
 
 
 # ================================================================
@@ -148,24 +166,55 @@ def is_sample(item: Dict[str, Any]) -> bool:
 # QDRANT — UTILS
 # ================================================================
 def ensure_qdrant_collection(name: str, qdrant_url: str, qdrant_api_key: str):
+    """
+    Comprueba si la colección existe y tiene el vector size correcto.
+    Si no existe → la crea.
+    Si existe con un size incorrecto → la ELIMINA y la recrea.
+    (Necesario tras cambiar el modelo de embeddings de 384 a 1024 dims.)
+    """
     url = f"{qdrant_url}/collections/{name}"
     r = requests.get(url, headers={"api-key": qdrant_api_key}, verify=REQ_VERIFY)
 
     if r.status_code == 200:
-        if DEBUG:
-            print(f"[QDRANT] Colección '{name}' ya existe")
-        return
+        existing_size = (
+            r.json()
+            .get("result", {})
+            .get("config", {})
+            .get("params", {})
+            .get("vectors", {})
+            .get("size")
+        )
+        if existing_size == VECTOR_SIZE:
+            if DEBUG:
+                print(f"[QDRANT] Colección '{name}' ya existe con size={VECTOR_SIZE} ✓")
+            return
+        # Size incorrecto → eliminar para recrear
+        print(
+            f"[QDRANT] Colección '{name}' existe con size={existing_size}, "
+            f"esperado {VECTOR_SIZE}. Eliminando para recrear..."
+        )
+        del_r = requests.delete(
+            url,
+            headers={"api-key": qdrant_api_key},
+            verify=REQ_VERIFY,
+        )
+        if del_r.status_code not in (200, 204):
+            raise RuntimeError(
+                f"[QDRANT][ERROR] No se pudo eliminar colección '{name}': "
+                f"{del_r.status_code} {del_r.text}"
+            )
+        print(f"[QDRANT] Colección '{name}' eliminada OK.")
 
-    if r.status_code != 404:
+    elif r.status_code != 404:
         raise RuntimeError(
             f"[QDRANT][ERROR] No se pudo comprobar colección '{name}': "
             f"{r.status_code} {r.text}"
         )
 
-    print(f"[QDRANT] Creando colección '{name}'...")
+    print(f"[QDRANT] Creando colección '{name}' con size={VECTOR_SIZE}...")
     body = {
         "write_consistency_factor": 1,
-        "vectors": {"size": 384, "distance": "Cosine"},
+        "vectors": {"size": VECTOR_SIZE, "distance": "Cosine"},
     }
     r = requests.put(
         url,
@@ -178,6 +227,7 @@ def ensure_qdrant_collection(name: str, qdrant_url: str, qdrant_api_key: str):
             f"[QDRANT][ERROR] Error creando colección '{name}': "
             f"{r.status_code} {r.text}"
         )
+    print(f"[QDRANT] Colección '{name}' creada OK.")
 
 
 def qdrant_upsert(
@@ -276,10 +326,6 @@ def iter_heleade_datasets(catalog_obj):
 
 
 def indexar_heleade(model, qdrant_url: str, qdrant_api_key: str, fc_query_url: str, limit: int) -> Tuple[int, int]:
-    """
-    Retorna (total_recibidos, total_indexados).
-    Lanza excepción si algo va mal para que el caller la capture.
-    """
     DATA_SPACE = "Heleade"
     PARTICIPANT_ID = "heleade"
 
@@ -663,6 +709,528 @@ def indexar_agrospai(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, 
 
 
 # ================================================================
+# ── INDEXADOR 5: NEREIDAS (EDC Catalog API) ───────────────────
+# ================================================================
+def fetch_nereidas_catalog() -> List[Dict]:
+    """
+    Consume el endpoint público EDC de NEREIDAS con paginación por
+    offset/limit. Detiene cuando la respuesta es vacía.
+    """
+    print("[NEREIDAS] Solicitando catálogo...")
+    all_items: List[Dict] = []
+    offset = 0
+    limit  = 100
+
+    while True:
+        r = requests.get(
+            NEREIDAS_CATALOG_URL,
+            params={"offset": offset, "limit": limit},
+            verify=REQ_VERIFY,
+            timeout=30,
+        )
+        r.raise_for_status()
+
+        data = r.json()
+
+        if isinstance(data, list):
+            page_items = data
+        elif isinstance(data, dict):
+            page_items = (
+                data.get("assets")
+                or data.get("datasets")
+                or data.get("items")
+                or data.get("results")
+                or []
+            )
+        else:
+            break
+
+        if not page_items:
+            break
+
+        all_items.extend(page_items)
+        print(f"[NEREIDAS] Página offset={offset}: {len(page_items)} assets")
+
+        if len(page_items) < limit:
+            break
+
+        offset += limit
+
+    print(f"[NEREIDAS] TOTAL assets obtenidos: {len(all_items)}")
+    return all_items
+
+
+def nereidas_to_dcat(item: Dict, participant_id: str, data_space: str) -> Dict:
+    raw = item.get("raw", {})
+    return {
+        "@id":                    item.get("id"),
+        "@type":                  "dcat:Dataset",
+        "dspace:participantId":   participant_id,
+        "dataSpace":              data_space,
+        "dct:title":              item.get("name"),
+        "dct:description":        item.get("description"),
+        "dct:issued":             item.get("created_at"),
+        "dct:modified":           None,
+        "dct:accrualPeriodicity": None,
+        "dct:temporal": {
+            "start": raw.get("datatypes:STRT8601/"),
+            "end":   raw.get("datatypes:ENDX8601/"),
+        },
+        "dct:accessRights": (
+            item["policies"][0]["type"] if item.get("policies") else None
+        ),
+        "dcat:keyword":           raw.get("dct:subject") or [],
+        "dcat:temporalResolution": raw.get(
+            "https://www.w3.org/TR/vocab-dcat-3/#Property:dataset_temporal_resolution"
+        ),
+        "contenttype":            item.get("mime_type"),
+        "dct:spatial":            item.get("geojson"),
+    }
+
+
+def indexar_nereidas(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int]:
+    DATA_SPACE     = "NEREIDAS"
+    PARTICIPANT_ID = "nereidas"
+
+    raw_items = fetch_nereidas_catalog()
+    items     = [nereidas_to_dcat(it, it.get("participant_id", PARTICIPANT_ID), DATA_SPACE)
+                 for it in raw_items]
+    total_recibidos = len(items)
+    print(f"[NEREIDAS] Assets recibidos: {total_recibidos}")
+
+    ids, titulos, descripciones = [], [], []
+    extras_titles, extras_desc  = {}, {}
+
+    for item in items:
+        if not is_dataset(item):
+            continue
+
+        asset_id    = item.get("@id")
+        participant = item.get("dspace:participantId", PARTICIPANT_ID)
+        uid         = f"{asset_id}::{participant}"
+
+        title = clip_for_model(normalizar_texto(
+            extract_text(item.get("dct:title"))
+        ))
+        desc = clip_for_model(normalizar_texto(
+            extract_text(item.get("dct:description"))
+        ))
+
+        if not title and not desc:
+            continue
+
+        ids.append(uid)
+        titulos.append(title)
+        descripciones.append(desc)
+
+        extras_titles[uid] = {
+            "dataset_uid":         uid,
+            "asset_id":            asset_id,
+            "participant":         participant,
+            "identifier":          uid,
+            "data_space":          DATA_SPACE,
+            "title_raw":           extract_text(item.get("dct:title")),
+            "description_raw":     extract_text(item.get("dct:description")),
+            "keywords":            item.get("dcat:keyword") or [],
+            "content_type":        item.get("contenttype"),
+            "in_series":           None,
+            "issued":              item.get("dct:issued"),
+            "modified":            None,
+            "accrual_periodicity": None,
+            "temporal_resolution": item.get("dcat:temporalResolution"),
+            "temporal":            item.get("dct:temporal") or {},
+            "spatial":             item.get("dct:spatial"),
+            "access_rights":       item.get("dct:accessRights"),
+            "sample_asset_id":     None,
+            "resource_paths":      NEREIDAS_PORTAL_BASE,
+        }
+        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
+
+    print(f"[NEREIDAS] Datasets válidos: {len(ids)}")
+    indexar_en_qdrant(
+        model, ids, titulos, descripciones,
+        extras_titles, extras_desc,
+        qdrant_url, qdrant_api_key,
+    )
+
+    return total_recibidos, len(ids)
+
+
+# ================================================================
+# ── INDEXADOR 6: ForestDS / CTFC (ArcGIS Hub DCAT-AP 3.0) ────
+# ================================================================
+def _strip_html(text: str) -> str:
+    """Elimina etiquetas HTML de un string."""
+    return re.sub(r"<[^>]+>", " ", text or "").strip()
+
+
+def _epoch_ms_to_iso(epoch_ms) -> str:
+    """Convierte epoch en milisegundos a string ISO 8601."""
+    if not epoch_ms:
+        return None
+    try:
+        return datetime.utcfromtimestamp(int(epoch_ms) / 1000).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+    except Exception:
+        return None
+
+
+def fetch_forestds_dcat() -> List[Dict]:
+    """Descarga el feed DCAT-AP 3.0 de ForestDS y devuelve la lista de datasets."""
+    print("[ForestDS] Solicitando feed DCAT-AP 3.0...")
+    r = requests.get(FORESTDS_DCAT_URL, verify=REQ_VERIFY, timeout=30)
+    r.raise_for_status()
+    data = r.json()
+    datasets = data.get("dcat:dataset", [])
+    print(f"[ForestDS] Datasets en feed: {len(datasets)}")
+    return datasets
+
+
+def enrich_forestds_item(item_id: str) -> Dict:
+    """Llama a la ArcGIS Items API para obtener metadatos reales del dataset."""
+    url = FORESTDS_ITEMS_URL.format(item_id=item_id)
+    r = requests.get(url, params={"f": "json"}, verify=REQ_VERIFY, timeout=15)
+    if r.status_code != 200:
+        return {}
+    return r.json()
+
+
+def forestds_to_dcat(
+    dcat_entry: Dict, item: Dict, participant_id: str, data_space: str
+) -> Dict:
+    extent_raw = item.get("extent")
+    spatial = None
+    if (
+        isinstance(extent_raw, list)
+        and len(extent_raw) == 2
+        and all(isinstance(c, list) and len(c) == 2 for c in extent_raw)
+    ):
+        spatial = {
+            "type": "envelope",
+            "coordinates": extent_raw,
+        }
+
+    return {
+        "@id":                    dcat_entry.get("@id"),
+        "@type":                  "dcat:Dataset",
+        "dspace:participantId":   participant_id,
+        "dataSpace":              data_space,
+        "dct:title":              item.get("title") or "",
+        "dct:description":        item.get("snippet") or "",
+        "dct:issued":             _epoch_ms_to_iso(item.get("created")),
+        "dct:modified":           _epoch_ms_to_iso(item.get("modified")),
+        "dct:accrualPeriodicity": None,
+        "dct:temporal":           {},
+        "dct:accessRights":       _strip_html(item.get("licenseInfo") or ""),
+        "dcat:keyword":           item.get("tags") or [],
+        "contenttype":            item.get("type"),
+        "dct:spatial":            spatial,
+        "landingPage":            dcat_entry.get("dct:landingPage") or (
+            f"{FORESTDS_PORTAL_BASE}/datasets/{dcat_entry.get('@id')}"
+        ),
+    }
+
+
+def indexar_forestds(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int]:
+    DATA_SPACE     = "ForestDS"
+    PARTICIPANT_ID = "forestds-ctfc"
+
+    dcat_entries = fetch_forestds_dcat()
+    total_recibidos = len(dcat_entries)
+
+    items, items_dcat = [], []
+    for entry in dcat_entries:
+        item_id = entry.get("@id")
+        if not item_id:
+            continue
+        enriched = enrich_forestds_item(item_id)
+        if enriched:
+            items.append(forestds_to_dcat(entry, enriched, PARTICIPANT_ID, DATA_SPACE))
+            items_dcat.append(entry)
+        time.sleep(0.1)
+
+    print(f"[ForestDS] Items enriquecidos: {len(items)}/{total_recibidos}")
+
+    ids, titulos, descripciones = [], [], []
+    extras_titles, extras_desc  = {}, {}
+
+    for item in items:
+        if not is_dataset(item):
+            continue
+
+        asset_id    = item.get("@id")
+        participant = item.get("dspace:participantId", PARTICIPANT_ID)
+        uid         = f"{asset_id}::{participant}"
+
+        title = clip_for_model(normalizar_texto(
+            extract_text(item.get("dct:title"))
+        ))
+        desc = clip_for_model(normalizar_texto(
+            extract_text(item.get("dct:description"))
+        ))
+
+        if not title and not desc:
+            continue
+
+        ids.append(uid)
+        titulos.append(title)
+        descripciones.append(desc)
+
+        extras_titles[uid] = {
+            "dataset_uid":         uid,
+            "asset_id":            asset_id,
+            "participant":         participant,
+            "identifier":          uid,
+            "data_space":          DATA_SPACE,
+            "title_raw":           extract_text(item.get("dct:title")),
+            "description_raw":     extract_text(item.get("dct:description")),
+            "keywords":            item.get("dcat:keyword") or [],
+            "content_type":        item.get("contenttype"),
+            "in_series":           None,
+            "issued":              item.get("dct:issued"),
+            "modified":            item.get("dct:modified"),
+            "accrual_periodicity": None,
+            "temporal_resolution": None,
+            "temporal":            {},
+            "spatial":             item.get("dct:spatial"),
+            "access_rights":       item.get("dct:accessRights"),
+            "sample_asset_id":     None,
+            "resource_paths":      item.get("landingPage"),
+        }
+        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
+
+    print(f"[ForestDS] Datasets válidos: {len(ids)}")
+    indexar_en_qdrant(
+        model, ids, titulos, descripciones,
+        extras_titles, extras_desc,
+        qdrant_url, qdrant_api_key,
+    )
+
+    return total_recibidos, len(ids)
+
+
+# ================================================================
+# ── INDEXADOR 7: EPDATA (DCAT-AP JSON-LD — Europa Press) ──────
+# ================================================================
+def epdata_get_token(epdata_email: str, epdata_password: str, epdata_refresh_token: str) -> tuple:
+    """
+    Renueva el refresh token y obtiene un access token fresco.
+    Devuelve (access_token, nuevo_refresh_token).
+    """
+    r = requests.get(
+        f"{EPDATA_API_BASE}/generar-refresh-token",
+        params={
+            "email":        epdata_email,
+            "password":     epdata_password,
+            "refreshToken": epdata_refresh_token,
+        },
+        headers={"User-Agent": EPDATA_USER_AGENT},
+        verify=REQ_VERIFY,
+        timeout=30,
+    )
+    r.raise_for_status()
+    new_refresh_token = r.text.strip().strip('"')
+    if not new_refresh_token:
+        raise RuntimeError("[EPData] No se obtuvo nuevo refresh token")
+    print(f"[EPData] Refresh token renovado OK")
+
+    r2 = requests.get(
+        f"{EPDATA_API_BASE}/generar-access-token",
+        params={
+            "email":        epdata_email,
+            "password":     epdata_password,
+            "refreshToken": new_refresh_token,
+        },
+        headers={"User-Agent": EPDATA_USER_AGENT},
+        verify=REQ_VERIFY,
+        timeout=30,
+    )
+    r2.raise_for_status()
+    access_token = r2.text.strip().strip('"')
+    if not access_token:
+        raise RuntimeError("[EPData] No se obtuvo access token")
+    print(f"[EPData] Access token obtenido OK")
+
+    return access_token, new_refresh_token
+
+
+def epdata_auth_headers(access_token: str) -> dict:
+    return {
+        "Authorization": f"Bearer {access_token}",
+        "User-Agent":    EPDATA_USER_AGENT,
+    }
+
+
+def fetch_epdata_catalog(access_token: str) -> list:
+    print("[EPData] Solicitando catálogo DCAT-AP (/documentacion-idsa)...")
+    r = requests.get(
+        f"{EPDATA_API_BASE}/documentacion-idsa",
+        headers={**epdata_auth_headers(access_token), "Accept": "application/json"},
+        verify=REQ_VERIFY,
+        timeout=60,
+    )
+    r.raise_for_status()
+
+    data = r.json()
+
+    if isinstance(data, list):
+        entries = data
+    elif isinstance(data, dict):
+        entries = data.get("@graph") or data.get("dcat:dataset") or []
+    else:
+        entries = []
+
+    datasets = [
+        e for e in entries
+        if isinstance(e, dict) and (
+            e.get("@type") in ("dcat:Dataset", "Dataset")
+            or "dct:title" in e
+        )
+    ]
+    print(f"[EPData] Datasets encontrados en catálogo: {len(datasets)}")
+    return datasets
+
+
+def epdata_to_dcat(entry: dict, participant_id: str, data_space: str) -> dict:
+    raw_id = entry.get("@id") or entry.get("dct:identifier") or ""
+
+    def _text(field):
+        if field is None:
+            return ""
+        if isinstance(field, str):
+            return field.strip()
+        if isinstance(field, dict):
+            return str(field.get("@value") or field.get("value") or "").strip()
+        if isinstance(field, list):
+            for item in field:
+                t = _text(item)
+                if t:
+                    return t
+        return ""
+
+    def _keywords(field):
+        if not field:
+            return []
+        if isinstance(field, str):
+            return [field]
+        if isinstance(field, list):
+            return [_text(k) for k in field if _text(k)]
+        return []
+
+    def _date(field):
+        if not field:
+            return None
+        if isinstance(field, str):
+            return field
+        if isinstance(field, dict):
+            return field.get("@value") or field.get("value")
+        return None
+
+    title       = _text(entry.get("dct:title"))
+    description = _text(entry.get("dct:description"))
+    issued      = _date(entry.get("dct:issued"))
+    modified    = _date(entry.get("dct:modified"))
+    keywords    = _keywords(entry.get("dcat:keyword"))
+    license_    = _text(entry.get("dct:license") or entry.get("dct:accessRights"))
+
+    landing = _text(entry.get("dcat:landingPage") or entry.get("foaf:homepage"))
+    if not landing and raw_id:
+        dataset_id = raw_id.split("#dataset-")[-1] if "#dataset-" in raw_id else raw_id
+        landing = f"{EPDATA_PORTAL_BASE}/data/{dataset_id}"
+
+    return {
+        "@id":                    raw_id,
+        "@type":                  "dcat:Dataset",
+        "dspace:participantId":   participant_id,
+        "dataSpace":              data_space,
+        "dct:title":              title,
+        "dct:description":        description,
+        "dct:issued":             issued,
+        "dct:modified":           modified,
+        "dct:accrualPeriodicity": None,
+        "dct:temporal":           {},
+        "dct:accessRights":       license_,
+        "dcat:keyword":           keywords,
+        "contenttype":            None,
+        "dct:spatial":            None,
+        "landingPage":            landing,
+    }
+
+
+def indexar_epdata(
+    model, qdrant_url: str, qdrant_api_key: str,
+    epdata_email: str, epdata_password: str, epdata_refresh_token: str,
+) -> tuple:
+    DATA_SPACE     = "EPData"
+    PARTICIPANT_ID = "epdata"
+
+    access_token, _ = epdata_get_token(epdata_email, epdata_password, epdata_refresh_token)
+    _token_ts = time.time()
+    TOKEN_TTL = 240
+
+    raw_entries = fetch_epdata_catalog(access_token)
+    total_recibidos = len(raw_entries)
+
+    items = [epdata_to_dcat(e, PARTICIPANT_ID, DATA_SPACE) for e in raw_entries]
+
+    ids, titulos, descripciones = [], [], []
+    extras_titles, extras_desc  = {}, {}
+
+    for i, item in enumerate(items):
+        if time.time() - _token_ts > TOKEN_TTL:
+            print(f"[EPData] Renovando token (item {i}/{len(items)})...")
+            access_token, _ = epdata_get_token(epdata_email, epdata_password, epdata_refresh_token)
+            _token_ts = time.time()
+
+        asset_id    = item.get("@id")
+        participant = item.get("dspace:participantId", PARTICIPANT_ID)
+        uid         = f"{asset_id}::{participant}"
+
+        title = clip_for_model(normalizar_texto(item.get("dct:title", "")))
+        desc  = clip_for_model(normalizar_texto(item.get("dct:description", "")))
+
+        if not title and not desc:
+            continue
+
+        ids.append(uid)
+        titulos.append(title)
+        descripciones.append(desc)
+
+        extras_titles[uid] = {
+            "dataset_uid":         uid,
+            "asset_id":            asset_id,
+            "participant":         participant,
+            "identifier":          uid,
+            "data_space":          DATA_SPACE,
+            "title_raw":           item.get("dct:title"),
+            "description_raw":     item.get("dct:description"),
+            "keywords":            item.get("dcat:keyword") or [],
+            "content_type":        None,
+            "in_series":           None,
+            "issued":              item.get("dct:issued"),
+            "modified":            item.get("dct:modified"),
+            "accrual_periodicity": None,
+            "temporal_resolution": None,
+            "temporal":            {},
+            "spatial":             None,
+            "access_rights":       item.get("dct:accessRights"),
+            "sample_asset_id":     None,
+            "resource_paths":      item.get("landingPage"),
+        }
+        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
+
+    print(f"[EPData] Datasets válidos: {len(ids)}")
+    indexar_en_qdrant(
+        model, ids, titulos, descripciones,
+        extras_titles, extras_desc,
+        qdrant_url, qdrant_api_key,
+    )
+
+    return total_recibidos, len(ids)
+
+
+# ================================================================
 # TASK PRINCIPAL
 # ================================================================
 def ejecutar_indexacion_clio(**context):
@@ -674,6 +1242,10 @@ def ejecutar_indexacion_clio(**context):
     federated_catalog_host = Variable.get("FEDERATED_CATALOG_HOST")
     limit = int(Variable.get("LIMIT", default="10000"))
 
+    epdata_email         = Variable.get("EPDATA_EMAIL")
+    epdata_password      = Variable.get("EPDATA_PSW")
+    epdata_refresh_token = Variable.get("EPDATA_REFRESH_TOKEN")
+
     clio_qdrant_url = f"http://{clio_qdrant_host}:6333"
     fc_query_url    = f"http://{federated_catalog_host}:39195/api/catalog/v1alpha/catalog/query"
 
@@ -683,6 +1255,9 @@ def ejecutar_indexacion_clio(**context):
     print(f"Qdrant CLIO:            {clio_qdrant_url}")
     print(f"Federated Catalog URL:  {fc_query_url}")
     print(f"Limit:                  {limit}")
+    print(f"EPData email:           {epdata_email}")
+    print(f"Modelo embeddings:      {MODEL_NAME}")
+    print(f"Tamaño vector:          {VECTOR_SIZE}")
     print("-" * 60)
 
     # ============================================================
@@ -705,8 +1280,21 @@ def ejecutar_indexacion_clio(**context):
 
     print(f"Modelo cargado. Max tokens: {MODEL_MAX_TOKENS}")
 
+    # Verificación de sanidad: el modelo debe producir vectores de VECTOR_SIZE dims
+    test_emb = model.encode(["test"], normalize_embeddings=True)
+    actual_size = test_emb.shape[1]
+    if actual_size != VECTOR_SIZE:
+        raise RuntimeError(
+            f"El modelo produce vectores de {actual_size} dims, "
+            f"pero VECTOR_SIZE está configurado a {VECTOR_SIZE}. "
+            f"Revisa la constante VECTOR_SIZE en el DAG."
+        )
+    print(f"Verificación de dimensión OK: {actual_size} dims ✓")
+
     # ============================================================
     # COLECCIONES QDRANT
+    # Nota: ensure_qdrant_collection detecta automáticamente si la
+    # colección existe con un size incorrecto y la recrea.
     # ============================================================
     print("\nVerificando colecciones en Qdrant CLIO...")
     for col in (COL_TIT, COL_DESC, COL_CAB, COL_CON):
@@ -715,7 +1303,7 @@ def ejecutar_indexacion_clio(**context):
     # ============================================================
     # EJECUCIÓN DE CADA INDEXADOR  (continúa aunque uno falle)
     # ============================================================
-    resultados = {}  # data_space -> {"recibidos": int, "indexados": int, "error": str|None}
+    resultados = {}
 
     indexadores = [
         (
@@ -733,6 +1321,21 @@ def ejecutar_indexacion_clio(**context):
         (
             "AgrospAI",
             lambda: indexar_agrospai(model, clio_qdrant_url, clio_qdrant_api_key),
+        ),
+        (
+            "NEREIDAS",
+            lambda: indexar_nereidas(model, clio_qdrant_url, clio_qdrant_api_key),
+        ),
+        (
+            "ForestDS",
+            lambda: indexar_forestds(model, clio_qdrant_url, clio_qdrant_api_key),
+        ),
+        (
+            "EPData",
+            lambda: indexar_epdata(
+                model, clio_qdrant_url, clio_qdrant_api_key,
+                epdata_email, epdata_password, epdata_refresh_token,
+            ),
         ),
     ]
 
