@@ -72,6 +72,8 @@ const { runSearch } = useSearchRequest({
   showGuidanceDetails,
   availableSources,
   availableFormats,
+  selectedSource,
+  selectedFormats,
   preparedResults,
   resultsSection,
   getIntentGroupKey,
@@ -143,6 +145,13 @@ watch(filteredIntentGroups, (groups) => {
   if (!exists) {
     expandedIntentGroup.value = groups.length > 0 ? groups[0]._groupKey : "";
   }
+});
+
+// Relanzar búsqueda al cambiar filtros que van al backend
+watch([selectedSource, selectedFormats], () => {
+  if (!query.value) return;
+  currentPage.value = 1;
+  runSearch(1);
 });
 
 const onSubmit = async () => {

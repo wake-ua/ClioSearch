@@ -207,6 +207,7 @@ def search_api(
     q: Optional[str] = Query(None),
     participant: Optional[List[str]] = Query(None),
     data_space: Optional[List[str]] = Query(None),
+    content_type: Optional[List[str]] = Query(None),
     title: Optional[str] = Query(None),
     issued_start: Optional[str] = Query(None),
     issued_end: Optional[str] = Query(None),
@@ -226,6 +227,7 @@ def search_api(
         q = body.get("query") or body.get("q") or q
         participant = body.get("participant") or participant
         data_space = body.get("data_space") or data_space
+        content_type = body.get("content_type") or content_type
         title = body.get("title") or title
         issued_start = body.get("issued_start") or issued_start
         issued_end = body.get("issued_end") or issued_end
@@ -243,6 +245,8 @@ def search_api(
         filters["must"].append({"key": "participant", "match": {"any": participant}})
     if data_space:
         filters["must"].append({"key": "data_space", "match": {"any": data_space}})
+    if content_type:
+        filters["must"].append({"key": "content_type", "match": {"any": content_type}})
     if title:
         filters["must"].append({"key": "title", "match": {"value": title}})
     if issued_start:
@@ -322,6 +326,8 @@ def search_api(
         params["participant"] = participant
     if data_space:
         params["data_space"] = data_space
+    if content_type:
+        params["content_type"] = content_type
     if title:
         params["title"] = title
     if issued_start:

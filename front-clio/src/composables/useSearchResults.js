@@ -108,12 +108,8 @@ export function useSearchResults({
   };
 
   const applyFiltersAndSort = (items) => {
-    const filtered = items.filter((result) => {
-      const sourceFilter = selectedSource.value === "all" || result.data_space === selectedSource.value;
-      const formatFilter =
-        selectedFormats.value.length === 0 || selectedFormats.value.includes(result.content_type);
-      return sourceFilter && formatFilter;
-    });
+    // source y format ya los filtra el backend; aquí solo aplicamos sort local
+    const filtered = [...items];
 
     if (sortBy.value === "modified_desc") {
       filtered.sort((a, b) => new Date(b.modified) - new Date(a.modified));

@@ -13,11 +13,22 @@ export function useSearchRequest({
   showGuidanceDetails,
   availableSources,
   availableFormats,
+  selectedSource,
+  selectedFormats,
   preparedResults,
   resultsSection,
   getIntentGroupKey,
   normalizeWhitespace,
 }) {
+  // Parsea el formato plano de facetas Solr [k, v, k, v, ...] → array de strings
+  const parseFacetKeys = (flat) => {
+    const keys = [];
+    for (let i = 0; i < (flat || []).length; i += 2) {
+      if (flat[i] != null) keys.push(String(flat[i]));
+    }
+    return keys;
+  };
+
   const runSearch = async (page = 1) => {
     const normalizedQuery = normalizeWhitespace(query.value);
     if (!normalizedQuery) return;
@@ -38,9 +49,18 @@ export function useSearchRequest({
     resultsSection.value?.scrollIntoView({ behavior: "smooth", block: "start" });
 
     try {
-      const response = await fetch(
-        `/api/search?q=${encodeURIComponent(query.value)}&page=${page}`
-      );
+      const params = new URLSearchParams();
+      params.set("q", query.value);
+      params.set("page", page);
+
+      if (selectedSource.value && selectedSource.value !== "all") {
+        params.set("data_space", selectedSource.value);
+      }
+      if (selectedFormats.value && selectedFormats.value.length > 0) {
+        selectedFormats.value.forEach((f) => params.append("content_type", f));
+      }
+
+      const response = await fetch(`/api/search?${params.toString()}`);
       const data = await response.json();
 
       results.value = data?.response?.docs || [];
@@ -52,12 +72,21 @@ export function useSearchRequest({
       expandedIntentGroup.value =
         intentGroups.value.length > 0 ? getIntentGroupKey(intentGroups.value[0], 0) : "";
 
-      availableSources.value = Array.from(
-        new Set(preparedResults.value.map((r) => r.data_space).filter(Boolean))
-      );
-      availableFormats.value = Array.from(
-        new Set(preparedResults.value.map((r) => r.content_type).filter(Boolean))
-      );
+      // Actualizar opciones de filtro desde las facetas del backend.
+      // Solo cuando no hay filtros activos, para que los dropdowns no
+      // se reduzcan a la selección actual al filtrar.
+      const hasActiveFilters =
+        (selectedSource.value && selectedSource.value !== "all") ||
+        (selectedFormats.value && selectedFormats.value.length > 0);
+
+      if (!hasActiveFilters) {
+        const facetFields = data?.facet_counts?.facet_fields || {};
+        const sourcesFromFacets = parseFacetKeys(facetFields.data_space);
+        const formatsFromFacets = parseFacetKeys(facetFields.content_type);
+        if (sourcesFromFacets.length > 0) availableSources.value = sourcesFromFacets;
+        if (formatsFromFacets.length > 0) availableFormats.value = formatsFromFacets;
+      }
+
       responseTimeMs.value = Math.round(performance.now() - t0);
     } catch (e) {
       error.value = "Could not retrieve search results.";
