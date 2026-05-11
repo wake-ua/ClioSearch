@@ -114,7 +114,7 @@ class SemanticEngine:
         allowed_ds = set()
 
         def run_query(name, collection):
-            use_filters = filters if name == "titulos" and filters else None
+            use_filters = filters if name in ("titulos", "descripciones") and filters else None
             return name, collection.query(
                 query_embeddings=[emb],
                 n_results=k,
