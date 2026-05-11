@@ -2,6 +2,7 @@ import { computed } from "vue";
 
 export function useSearchResults({
   results,
+  totalCount,
   intentGroups,
   query,
   selectedSource,
@@ -141,6 +142,7 @@ export function useSearchResults({
       .filter((group) => group.resultados.hits.length > 0)
   );
 
+  // resultCount: count of results on current page (after local filters)
   const resultCount = computed(() => {
     if (queryClassification.value === "intent") {
       return filteredIntentGroups.value.reduce((acc, group) => acc + group.resultados.hits.length, 0);
@@ -186,10 +188,11 @@ export function useSearchResults({
       return `I could not find datasets for "${currentQuery}". Try broader terms or fewer filters.`;
     }
 
+    const total = totalCount.value || resultCount.value;
     const sampleText = topAssistantResults.value.length
       ? ` Some highlights: ${topAssistantResults.value.join(" · ")}.`
       : "";
-    return `I found ${resultCount.value} datasets related to "${currentQuery}".${sampleText} You can narrow them down with source, format, and date filters.`;
+    return `I found ${total} datasets related to "${currentQuery}".${sampleText} You can narrow them down with source, format, and date filters.`;
   });
 
   const showAssistantResponse = computed(

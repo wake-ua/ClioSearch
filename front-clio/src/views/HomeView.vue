@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
-import { Bot, ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-vue-next";
+import { Bot, ChevronDown, ChevronRight, ChevronLeft, SlidersHorizontal } from "lucide-vue-next";
 import ResultCard from "@/components/ResultCard.vue";
 import SearchHero from "@/components/SearchHero.vue";
 import SearchFiltersPanel from "@/components/SearchFiltersPanel.vue";
@@ -9,7 +9,10 @@ import { useSearchResults } from "@/composables/useSearchResults";
 import { useSearchRequest } from "@/composables/useSearchRequest";
 import { useSafeHtml } from "@/composables/useSafeHtml";
 
+const PAGE_SIZE = 20;
+
 const results = ref([]);
+const totalCount = ref(0);
 const intentGroups = ref([]);
 const queryClassification = ref("keywords");
 const availableSources = ref([]);
@@ -24,6 +27,7 @@ const sortBy = ref("relevance");
 const expandedIntentGroup = ref("");
 const showMobileFilters = ref(false);
 const responseTimeMs = ref(null);
+const currentPage = ref(1);
 
 const assistantIntro = ref("");
 const assistantAdditional = ref("");
@@ -41,6 +45,7 @@ const {
   getIntentGroupKey,
 } = useSearchResults({
   results,
+  totalCount,
   intentGroups,
   query,
   selectedSource,
@@ -57,6 +62,7 @@ const { runSearch } = useSearchRequest({
   loading,
   error,
   results,
+  totalCount,
   intentGroups,
   queryClassification,
   expandedIntentGroup,
@@ -74,6 +80,26 @@ const { runSearch } = useSearchRequest({
 
 const safeAssistantAdditional = useSafeHtml(assistantAdditional);
 const hasAssistantAdditional = computed(() => Boolean((safeAssistantAdditional.value || "").trim()));
+
+const totalPages = computed(() => Math.ceil(totalCount.value / PAGE_SIZE));
+
+const paginationPages = computed(() => {
+  const total = totalPages.value;
+  const current = currentPage.value;
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+
+  const pages = new Set([1, total, current]);
+  if (current > 1) pages.add(current - 1);
+  if (current < total) pages.add(current + 1);
+
+  const sorted = Array.from(pages).sort((a, b) => a - b);
+  const withEllipsis = [];
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) withEllipsis.push("...");
+    withEllipsis.push(sorted[i]);
+  }
+  return withEllipsis;
+});
 
 const activeFiltersCount = computed(() => {
   let count = 0;
@@ -120,7 +146,14 @@ watch(filteredIntentGroups, (groups) => {
 });
 
 const onSubmit = async () => {
-  await runSearch();
+  currentPage.value = 1;
+  await runSearch(1);
+};
+
+const goToPage = async (page) => {
+  if (page < 1 || page > totalPages.value || page === currentPage.value) return;
+  currentPage.value = page;
+  await runSearch(page);
 };
 
 const applyIntentSuggestion = async (suggestedQuery) => {
@@ -211,6 +244,7 @@ onMounted(async () => {
       </div>
 
       <div class="flex-1 min-w-0 space-y-2">
+        <!-- Assistant response -->
         <div
           v-if="showAssistantResponse"
           class="mb-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm md:px-6"
@@ -240,14 +274,16 @@ onMounted(async () => {
           ></div>
         </div>
 
+        <!-- Result count bar -->
         <div
           v-if="!loading && !error && query"
           class="mb-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
         >
           <p class="text-sm text-slate-700">
-            <span class="font-semibold text-slate-900">{{ resultCount }}</span> results for
+            <span class="font-semibold text-slate-900">{{ totalCount }}</span> results for
             <span class="font-semibold text-blue-700">"{{ query }}"</span>
-            <span v-if="responseTimeMs" class="text-slate-500">in {{ responseTimeMs }} ms</span>
+            <span v-if="responseTimeMs" class="text-slate-500"> in {{ responseTimeMs }} ms</span>
+            <span v-if="totalPages > 1" class="text-slate-500"> · page {{ currentPage }} of {{ totalPages }}</span>
           </p>
           <div v-if="activeFilterChips.length > 0" class="mt-3 flex flex-wrap gap-2">
             <span
@@ -260,6 +296,7 @@ onMounted(async () => {
           </div>
         </div>
 
+        <!-- Intent groups -->
         <template v-if="!loading && queryClassification === 'intent'">
           <div
             v-for="group in filteredIntentGroups"
@@ -300,6 +337,7 @@ onMounted(async () => {
           </div>
         </template>
 
+        <!-- Keyword results -->
         <template v-else-if="!loading">
           <ResultCard
             v-for="value in filteredResults"
@@ -308,6 +346,53 @@ onMounted(async () => {
           />
         </template>
 
+        <!-- Pagination -->
+        <div
+          v-if="!loading && totalPages > 1 && queryClassification !== 'intent'"
+          class="mt-6 flex items-center justify-center gap-1"
+        >
+          <button
+            type="button"
+            :disabled="currentPage === 1"
+            class="inline-flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            @click="goToPage(currentPage - 1)"
+          >
+            <ChevronLeft class="h-4 w-4" />
+          </button>
+
+          <template v-for="page in paginationPages" :key="page">
+            <span
+              v-if="page === '...'"
+              class="inline-flex items-center justify-center h-9 w-9 text-sm text-slate-400 select-none"
+            >
+              …
+            </span>
+            <button
+              v-else
+              type="button"
+              :class="[
+                'inline-flex items-center justify-center h-9 w-9 rounded-lg border text-sm font-medium transition-colors',
+                page === currentPage
+                  ? 'border-blue-600 bg-blue-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+              ]"
+              @click="goToPage(page)"
+            >
+              {{ page }}
+            </button>
+          </template>
+
+          <button
+            type="button"
+            :disabled="currentPage === totalPages"
+            class="inline-flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            @click="goToPage(currentPage + 1)"
+          >
+            <ChevronRight class="h-4 w-4" />
+          </button>
+        </div>
+
+        <!-- Loading skeletons -->
         <div v-if="loading" class="space-y-3 py-4">
           <div
             v-for="n in 4"
