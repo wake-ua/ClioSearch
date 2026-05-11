@@ -295,6 +295,17 @@ def search_api(
             results = raw_hits
 
     # ------------------------------------------------------------------
+    # Filtrado post-búsqueda semántica
+    # La búsqueda semántica siempre corre libre; los filtros se aplican
+    # aquí sobre los hits ya obtenidos, garantizando que filtrar nunca
+    # devuelva más resultados que sin filtrar.
+    # ------------------------------------------------------------------
+    if data_space:
+        results = [r for r in results if r.get("data_space") in data_space]
+    if content_type:
+        results = [r for r in results if r.get("content_type") in content_type]
+
+    # ------------------------------------------------------------------
     # Cálculo de facetas sobre el conjunto completo
     # ------------------------------------------------------------------
     facet_fields = compute_facets(results)
