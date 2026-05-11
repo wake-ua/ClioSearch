@@ -305,6 +305,21 @@ def search_api(
     if content_type:
         results = [r for r in results if r.get("content_type") in content_type]
 
+    # Filtrar también los intent_groups para que el front reciba grupos consistentes
+    if intent_groups and (data_space or content_type):
+        filtered_groups = []
+        for group in intent_groups:
+            hits = (group.get("resultados") or {}).get("hits", [])
+            if data_space:
+                hits = [h for h in hits if h.get("data_space") in data_space]
+            if content_type:
+                hits = [h for h in hits if h.get("content_type") in content_type]
+            if hits:
+                group = dict(group)
+                group["resultados"] = {"hits": hits}
+                filtered_groups.append(group)
+        intent_groups = filtered_groups
+
     # ------------------------------------------------------------------
     # Cálculo de facetas sobre el conjunto completo
     # ------------------------------------------------------------------
