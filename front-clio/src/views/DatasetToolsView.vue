@@ -51,7 +51,11 @@ function formatSize(bytes) {
         Dataset Tools
       </h1>
       <p class="mt-4 text-lg text-slate-400 max-w-2xl mx-auto">
-        Upload your dataset and we'll automatically generate a synthetic data sample and a data dictionary — ready to integrate into your data space.
+        Upload your dataset and we'll automatically generate a data sample and a data dictionary — ready to integrate into your data space.
+      </p>
+      <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-4 py-1.5 text-sm text-teal-300">
+        <span class="h-1.5 w-1.5 rounded-full bg-teal-400 shrink-0"></span>
+        Your data never leaves your hands — we do not store or retain any uploaded file.
       </p>
     </div>
   </div>
