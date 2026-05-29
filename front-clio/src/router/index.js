@@ -24,6 +24,11 @@ const router = createRouter({
       name: 'solutions',
       component: () => import('../views/SolutionsView.vue'),
     },
+    {
+      path: '/dataset-tools',
+      name: 'dataset-tools',
+      component: () => import('../views/DatasetToolsView.vue'),
+    },
   ],
 })
 

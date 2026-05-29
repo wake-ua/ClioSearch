@@ -1,6 +1,6 @@
 <script setup>
 import { RouterLink, RouterView } from 'vue-router'
-import { Search, LibraryBig, SquarePlus, Menu, X, LayoutDashboard, Wrench } from 'lucide-vue-next'
+import { Search, LibraryBig, SquarePlus, Menu, X, LayoutDashboard, Wrench, FlaskConical } from 'lucide-vue-next'
 import ModalRequestInclusion from '@/components/ModalRequestInclusion.vue';
 
 import { ref } from 'vue';
@@ -103,6 +103,16 @@ async function handleSubmit(payload) {
         Solutions
       </RouterLink>
 
+      <RouterLink
+        to="/dataset-tools"
+        class="flex items-center rounded-lg px-3 py-2 text-sm font-medium text-white/90 transition hover:bg-white/10 hover:text-white"
+        active-class="bg-white/10 text-white"
+        @click="closeMobileNav"
+      >
+        <FlaskConical class="mr-2 h-4 w-4" />
+        Dataset Tools
+      </RouterLink>
+
       <button
         @click="openRequestModal"
         class="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-sm ring-1 ring-black/5 hover:bg-slate-100"
@@ -140,6 +150,11 @@ async function handleSubmit(payload) {
         <RouterLink to="/solutions" class="flex items-center opacity-90 hover:opacity-100 transition" active-class="underline">
           <Wrench class="w-4 h-4 mr-2" />
           Solutions
+        </RouterLink>
+
+        <RouterLink to="/dataset-tools" class="flex items-center opacity-90 hover:opacity-100 transition" active-class="underline">
+          <FlaskConical class="w-4 h-4 mr-2" />
+          Dataset Tools
         </RouterLink>
       </div>
 
