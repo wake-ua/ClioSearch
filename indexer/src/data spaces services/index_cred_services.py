@@ -3,18 +3,24 @@ Scraper de soluciones del CRED (https://cred.digital.gob.es/soluciones)
 Extrae: nombre, entidad, sector, categoria, descripcion, propuesta_de_valor,
         sobre_la_entidad, url_detalle, url_herramienta
 
+Incluye normalización automática de la columna `sector` mediante embeddings
+semánticos (sentence-transformers) + clustering DBSCAN, sin necesidad de
+definir manualmente ningún mapeo.
+
 Requisitos:
-    pip install requests beautifulsoup4
+    pip install requests beautifulsoup4 sentence-transformers scikit-learn numpy
 
 Uso:
-    python scraper_cred.py
+    python index_cred_services.py
     → genera: soluciones_cred.csv
 """
 
 import csv
 import time
+import numpy as np
 import requests
 from bs4 import BeautifulSoup
+from collections import Counter
 
 BASE_URL = "https://cred.digital.gob.es"
 
@@ -35,6 +41,8 @@ HEADERS = {
 }
 
 
+# ── Scraping ─────────────────────────────────────────────────────────────────
+
 def get_soup(url: str) -> BeautifulSoup:
     resp = requests.get(url, headers=HEADERS, timeout=15)
     resp.raise_for_status()
@@ -47,18 +55,15 @@ def get_detail_urls(cat_url: str) -> list[dict]:
     results = []
 
     for article in soup.select("article.dnt-card-generic"):
-        # Nombre: div.dnt-date p
         nombre_tag = article.select_one("div.dnt-date p")
         nombre = nombre_tag.get_text(strip=True) if nombre_tag else ""
 
-        # Descripción corta: primer <p> en div.dnt-text que no sea el sector
         desc_corta = ""
         sector_previo = ""
         text_div = article.select_one("div.dnt-text")
         if text_div:
             paras = text_div.find_all("p")
             for p in paras:
-                # El sector va en <b> dentro de un <p>
                 b = p.find("b")
                 if b:
                     sector_previo = b.get_text(strip=True)
@@ -66,7 +71,6 @@ def get_detail_urls(cat_url: str) -> list[dict]:
                     if not desc_corta:
                         desc_corta = p.get_text(strip=True)
 
-        # URL detalle
         btn = article.select_one("a.dnt-cmp-btn")
         href = btn.get("href", "") if btn else ""
         if href and not href.startswith("http"):
@@ -96,40 +100,26 @@ def parse_detail(url: str) -> dict:
         "url_herramienta": "",
     }
 
-    # ── Nombre: h1 ──────────────────────────────────────────────────────────
     h1 = soup.find("h1", class_="cmp-title__text")
     if h1:
         data["nombre"] = h1.get_text(strip=True)
 
-    # ── Sector: <b> dentro del col-lg-3 lateral ─────────────────────────────
     col3 = soup.select_one("div.col-lg-3")
     if col3:
         b = col3.find("b")
         if b:
             data["sector"] = b.get_text(strip=True)
 
-    # ── URL herramienta: botón "Página web" ──────────────────────────────────
     for a in soup.find_all("a", class_="dnt-cmp-btn"):
         if "Página web" in a.get_text():
             data["url_herramienta"] = a.get("href", "")
             break
 
-    # ── Bloque principal: col-lg-9 ───────────────────────────────────────────
-    # Estructura fija en orden:
-    #   div.cmp-text.dnt-txt-title-100  → entidad         (p sin <b>)
-    #   div.cmp-text.dnt-title-default  → descripción     (p)
-    #   div.cmp-text.dnt-txt-title-100  → "Propuesta de valor"  (se salta)
-    #   div.cmp-text.dnt-title-default  → propuesta       (ul > li)
-    #   div.cmp-text.dnt-txt-title-100  → "Sobre la Entidad"    (se salta)
-    #   div.cmp-text.dnt-title-default  → sobre_entidad   (p)
-
     col9 = soup.select_one("div.col-lg-9")
     if not col9:
         return data
 
-    # Todos los div.cmp-text dentro del col-lg-9, en orden de aparición
     bloques = col9.select("div.cmp-text")
-
     state = "entidad"
     for bloque in bloques:
         clases = bloque.get("class", [])
@@ -149,7 +139,6 @@ def parse_detail(url: str) -> dict:
                 state = "propuesta_header"
 
         elif state == "propuesta_header":
-            # "Propuesta de valor" — lo saltamos
             if "dnt-txt-title-100" in clases:
                 state = "propuesta"
 
@@ -160,7 +149,6 @@ def parse_detail(url: str) -> dict:
                 state = "sobre_header"
 
         elif state == "sobre_header":
-            # "Sobre la Entidad" — lo saltamos
             if "dnt-txt-title-100" in clases:
                 state = "sobre"
 
@@ -186,7 +174,6 @@ def scrape_all() -> list[dict]:
                 detail = parse_detail(url)
                 detail["categoria"] = categoria
                 detail["url_detalle"] = url
-                # Rellenar nombre/entidad desde la tarjeta si el detalle no lo capturó
                 if not detail["nombre"]:
                     detail["nombre"] = item.get("nombre_previo", "")
                 if not detail["sector"]:
@@ -205,10 +192,95 @@ def scrape_all() -> list[dict]:
                     "categoria": categoria,
                     "url_detalle": url,
                 })
-            time.sleep(0.5)  # cortés con el servidor
+            time.sleep(0.5)
 
     return rows
 
+
+# ── Normalización semántica de sectores ──────────────────────────────────────
+
+def build_sector_mapping(sectores_raw: list[str], eps: float = 0.18) -> dict[str, str]:
+    """
+    Recibe todos los valores brutos de sector (con repeticiones),
+    y devuelve un diccionario {valor_bruto: valor_canónico}.
+
+    Estrategia:
+      1. Normalizar a Title Case para comparación.
+      2. Generar embeddings con un modelo multilingüe ligero.
+      3. Agrupar con DBSCAN (similitud coseno). Cada cluster representa
+         un concepto real; los outliers (label=-1) se dejan como están.
+      4. Dentro de cada cluster, el valor canónico es el más frecuente
+         (o el más largo si hay empate, para preferir la forma completa).
+
+    Parámetro eps: umbral de distancia coseno. 0.18 ≈ similitud >0.82.
+    Súbelo (ej. 0.25) si quieres fusionar conceptos más distintos;
+    bájalo si quieres ser más estricto.
+    """
+    from sentence_transformers import SentenceTransformer
+    from sklearn.cluster import DBSCAN
+
+    # Valores únicos (normalizados a Title Case para el embedding)
+    unique_raw = list(set(sectores_raw))
+    unique_normalized = [s.strip().title() for s in unique_raw]
+
+    print(f"\n🔍 Normalizando {len(unique_raw)} valores únicos de sector...")
+
+    # Modelo multilingüe ligero (~90 MB, se descarga solo la primera vez)
+    model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")
+    embeddings = model.encode(unique_normalized, normalize_embeddings=True)
+
+    # DBSCAN con métrica coseno (1 - similitud)
+    # min_samples=1 → ningún punto es outlier forzosamente
+    clustering = DBSCAN(eps=eps, min_samples=1, metric="cosine").fit(embeddings)
+    labels = clustering.labels_
+
+    # Frecuencia original (para elegir canónico)
+    freq = Counter(sectores_raw)
+
+    # Agrupar por cluster
+    clusters: dict[int, list[str]] = {}
+    for raw_val, label in zip(unique_raw, labels):
+        clusters.setdefault(label, []).append(raw_val)
+
+    # Elegir canónico por cada cluster
+    mapping: dict[str, str] = {}
+    print("\n📊 Clusters detectados:")
+    for label, members in sorted(clusters.items()):
+        # Ordenar: primero por frecuencia desc, luego por longitud desc
+        canonical = sorted(
+            members,
+            key=lambda v: (freq.get(v, 0), len(v)),
+            reverse=True
+        )[0]
+        # Title Case como forma final
+        canonical_clean = canonical.strip().title()
+        print(f"   Cluster {label:>3}: {members}  →  '{canonical_clean}'")
+        for m in members:
+            mapping[m] = canonical_clean
+
+    return mapping
+
+
+def normalize_sectors(rows: list[dict]) -> list[dict]:
+    """Aplica la normalización semántica a la columna 'sector' de todas las filas."""
+    sectores_raw = [r.get("sector", "") for r in rows if r.get("sector", "").strip()]
+
+    if not sectores_raw:
+        print("⚠️  No se encontraron valores de sector para normalizar.")
+        return rows
+
+    mapping = build_sector_mapping(sectores_raw)
+
+    for row in rows:
+        raw = row.get("sector", "")
+        if raw.strip():
+            row["sector"] = mapping.get(raw, raw.strip().title())
+
+    print(f"\n✅ Sectores normalizados correctamente.")
+    return rows
+
+
+# ── Guardado ─────────────────────────────────────────────────────────────────
 
 def save_csv(rows: list[dict], path: str = "./soluciones_cred.csv"):
     fields = [
@@ -223,6 +295,9 @@ def save_csv(rows: list[dict], path: str = "./soluciones_cred.csv"):
     print(f"\n✅ CSV guardado: {path}  ({len(rows)} filas)")
 
 
+# ── Main ─────────────────────────────────────────────────────────────────────
+
 if __name__ == "__main__":
     rows = scrape_all()
+    rows = normalize_sectors(rows)
     save_csv(rows)

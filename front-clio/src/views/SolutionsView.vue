@@ -1,13 +1,16 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { Search, SlidersHorizontal, X } from 'lucide-vue-next'
+import { ref, computed, onMounted, watch } from 'vue'
+import { Search, SlidersHorizontal, X, ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import SolutionCard from '@/components/SolutionCard.vue'
+
+const PAGE_SIZE = 20
 
 const allSoluciones = ref([])
 const query = ref('')
 const selectedCategoria = ref('all')
 const selectedSector = ref('all')
 const loading = ref(true)
+const currentPage = ref(1)
 
 // ── Cargar y parsear CSV ─────────────────────────────────────────────────────
 function parseCSV(text) {
@@ -81,6 +84,45 @@ const filtered = computed(() => {
   })
 })
 
+// ── Paginación ───────────────────────────────────────────────────────────────
+
+// Resetear a página 1 cuando cambian los filtros o la búsqueda
+watch([query, selectedCategoria, selectedSector], () => {
+  currentPage.value = 1
+})
+
+const totalPages = computed(() => Math.ceil(filtered.value.length / PAGE_SIZE))
+
+const paginationPages = computed(() => {
+  const total = totalPages.value
+  const current = currentPage.value
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+
+  const pages = new Set([1, total, current])
+  if (current > 1) pages.add(current - 1)
+  if (current < total) pages.add(current + 1)
+
+  const sorted = Array.from(pages).sort((a, b) => a - b)
+  const withEllipsis = []
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) withEllipsis.push('...')
+    withEllipsis.push(sorted[i])
+  }
+  return withEllipsis
+})
+
+const paginatedResults = computed(() => {
+  const start = (currentPage.value - 1) * PAGE_SIZE
+  return filtered.value.slice(start, start + PAGE_SIZE)
+})
+
+const goToPage = (page) => {
+  if (page < 1 || page > totalPages.value || page === currentPage.value) return
+  currentPage.value = page
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+// ── Filtros ──────────────────────────────────────────────────────────────────
 const activeFiltersCount = computed(() => {
   let count = 0
   if (selectedCategoria.value !== 'all') count++
@@ -228,6 +270,7 @@ const showMobileFilters = ref(false)
             <span class="font-semibold text-slate-900">{{ filtered.length }}</span>
             {{ filtered.length === 1 ? 'solution found' : 'solutions found' }}
             <span v-if="query" class="text-slate-500"> for <span class="font-semibold text-blue-700">"{{ query }}"</span></span>
+            <span v-if="totalPages > 1" class="text-slate-500"> · page {{ currentPage }} of {{ totalPages }}</span>
           </p>
         </div>
 
@@ -246,9 +289,9 @@ const showMobileFilters = ref(false)
         </div>
 
         <!-- Grid de cards -->
-        <div v-else-if="filtered.length > 0" class="space-y-4">
+        <div v-else-if="paginatedResults.length > 0" class="space-y-4">
           <SolutionCard
-            v-for="(solucion, i) in filtered"
+            v-for="(solucion, i) in paginatedResults"
             :key="i"
             :solucion="solucion"
           />
@@ -264,6 +307,52 @@ const showMobileFilters = ref(false)
             @click="clearFilters"
           >
             Clear filters
+          </button>
+        </div>
+
+        <!-- Paginación -->
+        <div
+          v-if="!loading && totalPages > 1"
+          class="mt-6 flex items-center justify-center gap-1"
+        >
+          <button
+            type="button"
+            :disabled="currentPage === 1"
+            class="inline-flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            @click="goToPage(currentPage - 1)"
+          >
+            <ChevronLeft class="h-4 w-4" />
+          </button>
+
+          <template v-for="page in paginationPages" :key="page">
+            <span
+              v-if="page === '...'"
+              class="inline-flex items-center justify-center h-9 w-9 text-sm text-slate-400 select-none"
+            >
+              …
+            </span>
+            <button
+              v-else
+              type="button"
+              :class="[
+                'inline-flex items-center justify-center h-9 w-9 rounded-lg border text-sm font-medium transition-colors',
+                page === currentPage
+                  ? 'border-blue-600 bg-blue-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+              ]"
+              @click="goToPage(page)"
+            >
+              {{ page }}
+            </button>
+          </template>
+
+          <button
+            type="button"
+            :disabled="currentPage === totalPages"
+            class="inline-flex items-center justify-center h-9 w-9 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            @click="goToPage(currentPage + 1)"
+          >
+            <ChevronRight class="h-4 w-4" />
           </button>
         </div>
       </div>
