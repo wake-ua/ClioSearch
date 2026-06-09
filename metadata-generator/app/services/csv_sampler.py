@@ -7,8 +7,8 @@ from sentence_transformers import SentenceTransformer
 from sklearn.cluster import KMeans
 
 # CAMBIAR DEPENDIENDO DE SI TENEMOS GPU O NO
-# device = 'cuda'
-device = 'cpu'
+device = 'cuda'
+# device = 'cpu'
 model = SentenceTransformer('jinaai/jina-embeddings-v2-base-en', trust_remote_code=True, device=device)
 
 def get_model():
@@ -38,19 +38,24 @@ def reduce_by_cluster(df: pd.DataFrame, max_rows: int):
 # MAIN METHOD
 def create_reduced_csv(input_path: Path, output_path: Path, max_rows: int = 20, method: string = 'random') -> None:
     df = pd.read_csv(input_path, sep=None, engine="python")
-    df.drop_duplicates(inplace=True)
-    reduced_df = None
 
-    if method == 'first_rows':
-        reduced_df = df.head(max_rows)
+    if len(df) <= max_rows:
+        reduced_df.to_csv(output_path, index=False)
 
-    elif method == 'random':
-        reduced_df = df.sample(n=max_rows)
-    
-    elif method == 'cluster':
-        reduced_df = reduce_by_cluster(df, max_rows)
+    else:
+        df.drop_duplicates(inplace=True)
+        reduced_df = None
 
-    reduced_df.to_csv(output_path, index=False)
+        if method == 'first_rows':
+            reduced_df = df.head(max_rows)
+
+        elif method == 'random':
+            reduced_df = df.sample(n=max_rows)
+        
+        elif method == 'cluster':
+            reduced_df = reduce_by_cluster(df, max_rows)
+
+        reduced_df.to_csv(output_path, index=False)
 
 
 

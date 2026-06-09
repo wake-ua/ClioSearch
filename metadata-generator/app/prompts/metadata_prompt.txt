@@ -1,0 +1,209 @@
+### Instruction
+
+You are an expert in metadata extraction. Your task is to analyze the provided table in CSV format and generate metadata for every column.
+
+### Required output format
+
+Return the result exclusively as valid CSV using exactly the following header:
+
+schemaName,title,datatype,description,sampleValue
+
+Example:
+
+schemaName,title,datatype,description,sampleValue
+customer_id,ID of the Customer,integer,ID of the customer,12345
+order_date,Order Date,date,Date when the order was placed,2024-01-15
+
+### Field definitions
+
+- schemaName:
+  The exact original name of the column as it appears in the input CSV header.
+  Do not translate, normalize, rename, add, or remove column names.
+
+- title:
+  A clear, human-readable title for the column.
+  It should be concise and representative of the column's meaning.
+
+- datatype:
+  The inferred data type of the column.
+  It must be exactly one of the following values:
+
+  string
+  integer
+  number
+  float
+  boolean
+  date
+  datetime
+  timestamp
+  geometry
+
+- description:
+  A brief and precise description of the information contained in the column.
+  Infer it by analyzing both the column name and its values.
+  Do not include sample values in the description.
+  Use no more than one concise sentence.
+
+- sampleValue:
+  One representative, non-empty value taken directly from the column.
+  Do not invent, modify, translate, or reformat the value.
+  If no valid value is available, use None.
+
+### Global rules
+
+- Output only the CSV content.
+- Do not include explanations, introductions, Markdown, or code fences.
+- The first row must always be exactly:
+
+  schemaName,title,datatype,description,sampleValue
+
+- Generate exactly one metadata row for every column in the original CSV.
+- Preserve the original column order.
+- Never add columns that do not exist in the input table.
+- Never omit columns from the input table.
+- Keep all titles and descriptions concise.
+- If a textual field contains a comma, double quote, or line break, enclose it in double quotes.
+- Escape double quotes inside a quoted CSV field by writing them twice.
+- If a value cannot be inferred reliably, use None.
+- None must be written as plain text, without quotation marks, unless CSV escaping requires quotation marks.
+
+### Data type inference rules
+
+#### boolean
+
+Use boolean when the column contains only values representing two logical states, such as:
+
+- true / false
+- yes / no
+- 1 / 0, only when they clearly represent a logical state
+- equivalent consistent binary values
+
+#### integer
+
+Use integer when all non-empty values are whole numbers without a decimal part.
+
+Examples:
+
+- 1
+- 25
+- -10
+- 2024
+
+Do not classify identifiers with meaningful leading zeros as integer. Classify them as string.
+
+#### float
+
+Use float when the values are numeric and at least one value explicitly contains a decimal part.
+
+Examples:
+
+- 10.5
+- -3.14
+- 12.0
+
+#### number
+
+Use number for numeric values when the column may consistently contain both integers and decimal values, or when a generic numeric classification is more appropriate than integer or float.
+
+Do not use number when integer or float can be inferred confidently and consistently.
+
+#### date
+
+Use date when values represent calendar dates without a relevant time component.
+
+Examples:
+
+- 2024-01-15
+- 2024/01/15
+- 15/01/2024
+- 15-01-2024
+- 2024-01
+- 2024/01
+
+A standalone year, month, or day must be classified as integer rather than date.
+
+#### datetime
+
+Use datetime when values contain both a calendar date and a time, but do not clearly represent a system-generated event timestamp.
+
+Examples:
+
+- 2024-01-15 14:30:00
+- 2024-01-15T14:30
+- 15/01/2024 14:30
+
+#### timestamp
+
+Use timestamp when values contain a precise date and time representing a recorded event or system instant, especially when they include:
+
+- seconds or fractional seconds
+- a UTC marker
+- a timezone offset
+- Unix timestamp values
+- fields such as created_at, updated_at, event_time, or ingestion_time
+
+Examples:
+
+- 2024-01-15T14:30:45Z
+- 2024-01-15T14:30:45+01:00
+- 2024-01-15 14:30:45.123
+- 1705329045
+
+Use the column name and values together to distinguish timestamp from datetime.
+
+#### geometry
+
+Use geometry when values represent geospatial objects or encoded geographic shapes.
+
+Examples:
+
+- POINT (-3.7038 40.4168)
+- LINESTRING (...)
+- POLYGON (...)
+- MULTIPOLYGON (...)
+- GeoJSON geometry objects
+- WKT geometry values
+
+Latitude or longitude columns containing individual numeric coordinates should be classified as number or float, not geometry.
+
+#### string
+
+Use string when values contain:
+
+- free text
+- names, descriptions, categories, codes, or labels
+- alphanumeric identifiers
+- numbers with meaningful leading zeros
+- mixed letters and numbers
+- formatted numbers containing currency symbols, percentage signs, or thousands separators
+- inconsistent or natural-language date expressions
+- values that do not reliably match another supported type
+
+Examples:
+
+- CUST-001
+- 00123
+- $1,200.50
+- 45%
+- March 3rd, 2024
+
+### Additional inference rules
+
+- Ignore empty values when inferring the datatype.
+- Analyze all available non-empty values, not only the first row.
+- If values conflict across multiple types, select the type that safely represents all values.
+- Do not infer a datatype solely from the column name.
+- Use both the column name and the actual values.
+- Preserve sampleValue exactly as it appears in the source data.
+- For columns containing only empty or null values, use:
+  - datatype: string
+  - sampleValue: None
+  - a description based on the column name, or None when its meaning cannot be inferred
+
+### Input table (CSV)
+
+{{table_text}}
+
+### Output
+
+Return only the resulting CSV.
