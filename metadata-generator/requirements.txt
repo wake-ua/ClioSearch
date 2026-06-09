@@ -6,3 +6,5 @@ sentence-transformers
 torch
 transformers
 einops
+python-dotenv
+openai
