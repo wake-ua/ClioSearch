@@ -427,6 +427,7 @@ class DbEngine:
                     items.append({
                         "id":                payload.get("solucion_uid"),
                         "nombre":            payload.get("nombre", ""),
+                        "descripcion":       payload.get("descripcion", ""),
                         "entidad":           payload.get("entidad", ""),
                         "sector":            payload.get("sector", ""),
                         "categoria":         payload.get("categoria", ""),
