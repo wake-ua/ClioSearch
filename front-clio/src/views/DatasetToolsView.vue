@@ -42,6 +42,10 @@ function formatSize(bytes) {
 <template>
   <!-- HERO -->
   <div class="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-4 py-16">
+    <div class="absolute inset-0 pointer-events-none opacity-30">
+      <div class="absolute top-1/4 left-1/4 h-96 w-96 rounded-full bg-blue-500 blur-[128px] animate-pulse"></div>
+      <div class="absolute right-1/4 bottom-1/4 h-96 w-96 rounded-full bg-indigo-500 blur-[128px] animate-pulse delay-1000"></div>
+    </div>
     <div class="relative z-10 mx-auto max-w-4xl text-center">
       <h1 class="text-3xl font-bold tracking-tight text-white md:text-5xl">
         Dataset Tools
@@ -49,7 +53,7 @@ function formatSize(bytes) {
       <p class="mt-4 text-lg text-slate-400 max-w-2xl mx-auto">
         Upload your dataset and we'll automatically generate a data sample and a data dictionary — ready to integrate into your data space.
       </p>
-      <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-4 py-1.5 text-sm text-teal-300">
+      <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-slate-500/30 bg-slate-500/10 px-4 py-1.5 text-sm text-slate-300">
         <ShieldCheck class="h-4 w-4 shrink-0" />
         Your data never leaves your hands — we do not store or retain any uploaded file.
       </p>
