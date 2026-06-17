@@ -42,10 +42,6 @@ function formatSize(bytes) {
 <template>
   <!-- HERO -->
   <div class="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-4 py-16">
-    <div class="absolute inset-0 pointer-events-none opacity-30">
-      <div class="absolute top-1/4 left-1/4 h-96 w-96 rounded-full bg-teal-500 blur-[128px] animate-pulse"></div>
-      <div class="absolute right-1/4 bottom-1/4 h-96 w-96 rounded-full bg-blue-500 blur-[128px] animate-pulse delay-1000"></div>
-    </div>
     <div class="relative z-10 mx-auto max-w-4xl text-center">
       <h1 class="text-3xl font-bold tracking-tight text-white md:text-5xl">
         Dataset Tools
