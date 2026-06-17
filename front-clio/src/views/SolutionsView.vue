@@ -6,7 +6,8 @@ import SolutionCard from '@/components/SolutionCard.vue'
 const PAGE_SIZE = 20
 
 const allSoluciones = ref([])
-const query = ref('')
+const inputQuery = ref('')   // lo que escribe el usuario en el input
+const query = ref('')        // el que realmente filtra (se aplica al buscar)
 const selectedCategoria = ref('all')
 const selectedSector = ref('all')
 const loading = ref(true)
@@ -91,6 +92,10 @@ watch([query, selectedCategoria, selectedSector], () => {
   currentPage.value = 1
 })
 
+const onSearch = () => {
+  query.value = inputQuery.value
+}
+
 const totalPages = computed(() => Math.ceil(filtered.value.length / PAGE_SIZE))
 
 const paginationPages = computed(() => {
@@ -134,6 +139,7 @@ const clearFilters = () => {
   selectedCategoria.value = 'all'
   selectedSector.value = 'all'
   query.value = ''
+  inputQuery.value = ''
 }
 
 const showMobileFilters = ref(false)
@@ -161,19 +167,29 @@ const showMobileFilters = ref(false)
           <div class="relative flex h-14 items-center rounded-xl bg-white shadow-2xl">
             <Search class="absolute left-5 h-5 w-5 text-slate-400" />
             <input
-              v-model="query"
+              v-model="inputQuery"
               type="text"
-              class="h-full w-full rounded-xl border-0 bg-transparent pl-14 pr-5 text-base placeholder:text-slate-400 focus:outline-none focus:ring-0"
+              class="h-full w-full rounded-xl border-0 bg-transparent pl-14 pr-28 text-base placeholder:text-slate-400 focus:outline-none focus:ring-0"
               placeholder="Search tools, entities..."
+              @keyup.enter="onSearch"
             />
-            <button
-              v-if="query"
-              type="button"
-              class="absolute right-4 text-slate-400 hover:text-slate-600"
-              @click="query = ''"
-            >
-              <X class="h-4 w-4" />
-            </button>
+            <div class="absolute right-2 flex items-center gap-1">
+              <button
+                v-if="inputQuery"
+                type="button"
+                class="p-1.5 text-slate-400 hover:text-slate-600"
+                @click="inputQuery = ''; query = ''"
+              >
+                <X class="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                class="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"
+                @click="onSearch"
+              >
+                Search
+              </button>
+            </div>
           </div>
         </div>
       </div>

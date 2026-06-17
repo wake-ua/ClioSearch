@@ -12,6 +12,7 @@ export function useSearchResults({
   loading,
   error,
   assistantIntro,
+  hasSearched,
 }) {
   const stripHtml = (value) => (value || "").replace(/<[^>]*>/g, " ");
 
@@ -192,7 +193,7 @@ export function useSearchResults({
   });
 
   const showAssistantResponse = computed(
-    () => Boolean(query.value.trim()) || loading.value || Boolean(error.value)
+    () => hasSearched.value && (Boolean(query.value.trim()) || loading.value || Boolean(error.value))
   );
 
   return {

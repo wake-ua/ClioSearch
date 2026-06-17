@@ -32,6 +32,7 @@ const currentPage = ref(1);
 const assistantIntro = ref("");
 const assistantAdditional = ref("");
 const showGuidanceDetails = ref(false);
+const hasSearched = ref(false);
 
 const {
   normalizeWhitespace,
@@ -55,6 +56,7 @@ const {
   loading,
   error,
   assistantIntro,
+  hasSearched,
 });
 
 const { runSearch } = useSearchRequest({
@@ -155,6 +157,7 @@ watch([selectedSource, selectedFormats], () => {
 });
 
 const onSubmit = async () => {
+  hasSearched.value = true;
   currentPage.value = 1;
   await runSearch(1);
 };
@@ -285,7 +288,7 @@ onMounted(async () => {
 
         <!-- Result count bar -->
         <div
-          v-if="!loading && !error && query"
+          v-if="hasSearched && !loading && !error && query"
           class="mb-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
         >
           <p class="text-sm text-slate-700">
@@ -419,7 +422,7 @@ onMounted(async () => {
           {{ error }}
         </div>
 
-        <div v-if="!loading && query && !hasAnyResults" class="rounded-2xl border border-slate-200 bg-white px-6 py-8 text-center">
+        <div v-if="hasSearched && !loading && query && !hasAnyResults" class="rounded-2xl border border-slate-200 bg-white px-6 py-8 text-center">
           <p class="text-lg font-semibold text-slate-900">No matching datasets found</p>
           <p class="mt-2 text-sm text-slate-600">
             Try broader terms, fewer filters, or one of these example queries.
