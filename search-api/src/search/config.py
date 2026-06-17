@@ -98,7 +98,7 @@ MODEL_TO_16 = getenv_bool("MODEL_TO_16", default=True)
 DESACTIVAR_CACHE_REDIS = getenv_bool("DESACTIVAR_CACHE_REDIS", default=True)
 
 # =====================================================================
-# PARÁMETROS DEL MÓDULO SEMÁNTICO
+# PARÁMETROS DEL MÓDULO SEMÁNTICO — DATASETS
 # =====================================================================
 
 # Modelo de embeddings semánticos
@@ -134,3 +134,21 @@ INTENT_MAX_KEYWORDS = int(os.getenv("INTENT_MAX_KEYWORDS", "3"))
 # Límites de recuperación
 TOP_N = int(os.getenv("TOP_N", 3000))
 K_MAX = int(os.getenv("K_MAX", 3000))
+
+# =====================================================================
+# PARÁMETROS DEL MÓDULO SEMÁNTICO — SOLUCIONES CRED
+# Configuración independiente: textos más cortos y precisos,
+# sin colecciones de cabeceras ni contenidos.
+# =====================================================================
+
+SCORES_PESOS_SOLUCIONES = {
+    "title":       float(os.getenv("SCORE_PESO_TITLE_SOLUCIONES", 0.5)),
+    "description": float(os.getenv("SCORE_PESO_DESCRIPTION_SOLUCIONES", 0.5)),
+}
+
+UMBRAL_SIMILITUD_SOLUCIONES = float(os.getenv("UMBRAL_SIMILITUD_SOLUCIONES", "0.35"))
+UMBRAL_SIMILITUD_GENERATIVO_SOLUCIONES = float(os.getenv("UMBRAL_SIMILITUD_GENERATIVO_SOLUCIONES", "0.35"))
+FINAL_SCORE_CUTOFF_SOLUCIONES = float(os.getenv("FINAL_SCORE_CUTOFF_SOLUCIONES", "0.35"))
+
+TOP_N_SOLUCIONES = int(os.getenv("TOP_N_SOLUCIONES", "500"))
+K_MAX_SOLUCIONES = int(os.getenv("K_MAX_SOLUCIONES", "500"))

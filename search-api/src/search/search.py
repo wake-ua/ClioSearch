@@ -21,6 +21,13 @@ from search.config import (
     INTENT_MAX_KEYWORDS,
     TOP_N,
     K_MAX,
+    # ── Nuevas variables para soluciones ──────────────────────────
+    SCORES_PESOS_SOLUCIONES,
+    UMBRAL_SIMILITUD_SOLUCIONES,
+    UMBRAL_SIMILITUD_GENERATIVO_SOLUCIONES,
+    FINAL_SCORE_CUTOFF_SOLUCIONES,
+    TOP_N_SOLUCIONES,
+    K_MAX_SOLUCIONES,
 )
 
 from search.db import QdrantAccessException
@@ -30,6 +37,7 @@ RESPUESTA_ADICIONAL = (
     ""
 )
 RESPUESTA_NO_RESULTADOS = "<p>Unfortunately, we do not currently have those data.</p>"
+RESPUESTA_NO_RESULTADOS_SOLUCIONES = "<p>No se han encontrado soluciones que coincidan con tu búsqueda.</p>"
 
 # Modelo fijo para el clasificador de queries — NO cambiar.
 # El pickle fue entrenado con este modelo (384 dims) y no es regenerable.
@@ -57,6 +65,7 @@ class SearchEngine:
         self.classifier_model = SentenceTransformer(CLASSIFIER_MODEL_NAME)
         self.logger.info("[CLASSIFIER] Classifier model loaded OK")
 
+        # ── Parámetros datasets ────────────────────────────────────
         self.pesos = SCORES_PESOS
         self.umbral_similitud = UMBRAL_SIMILITUD
         self.umbral_similitud_generativo = UMBRAL_SIMILITUD_GENERATIVO
@@ -68,6 +77,15 @@ class SearchEngine:
         self.intent_max_keywords = INTENT_MAX_KEYWORDS
         self.top_n = TOP_N
         self.k = K_MAX
+
+        # ── Parámetros soluciones ──────────────────────────────────
+        self.pesos_soluciones = SCORES_PESOS_SOLUCIONES
+        self.umbral_similitud_soluciones = UMBRAL_SIMILITUD_SOLUCIONES
+        self.umbral_similitud_generativo_soluciones = UMBRAL_SIMILITUD_GENERATIVO_SOLUCIONES
+        self.final_score_cutoff_soluciones = FINAL_SCORE_CUTOFF_SOLUCIONES
+        self.top_n_soluciones = TOP_N_SOLUCIONES
+        self.k_soluciones = K_MAX_SOLUCIONES
+
         self.stopwords = {
             "the", "and", "for", "with", "from", "into", "that", "this", "are", "was", "were",
             "los", "las", "del", "que", "para", "con", "una", "uno", "unos", "unas", "por", "sobre",
@@ -112,6 +130,36 @@ class SearchEngine:
         return kept
 
     # ==========================================================================================================================
+    # Filtro léxico adaptado para soluciones (campos distintos)
+    def _lexical_overlap_filter_soluciones(self, query, hits):
+        query_tokens = self._extract_tokens(query)
+        if len(query_tokens) < self.min_query_tokens_for_overlap:
+            return hits
+
+        kept = []
+        for hit in hits:
+            text = " ".join([
+                str(hit.get("nombre", "")),
+                str(hit.get("descripcion", "")),
+                str(hit.get("entidad", "")),
+                str(hit.get("sector", "")),
+                str(hit.get("categoria", "")),
+                str(hit.get("propuesta_de_valor", "")),
+            ])
+            hit_tokens = self._extract_tokens(text)
+            overlap = len(query_tokens.intersection(hit_tokens))
+            if overlap >= min(self.min_query_term_overlap, len(query_tokens)):
+                kept.append(hit)
+
+        self.logger.debug(
+            "[LEXICAL FILTER SOL] query_tokens=%s hits_before=%s hits_after=%s",
+            len(query_tokens),
+            len(hits),
+            len(kept),
+        )
+        return kept
+
+    # ==========================================================================================================================
     def _final_relevance_cutoff(self, hits):
         if not self.final_score_cutoff:
             return hits
@@ -124,8 +172,20 @@ class SearchEngine:
         )
         return filtered
 
+    def _final_relevance_cutoff_soluciones(self, hits):
+        if not self.final_score_cutoff_soluciones:
+            return hits
+        filtered = [h for h in hits if float(h.get("score", 0.0)) >= self.final_score_cutoff_soluciones]
+        self.logger.debug(
+            "[SCORE FILTER SOL] cutoff=%s hits_before=%s hits_after=%s",
+            self.final_score_cutoff_soluciones,
+            len(hits),
+            len(filtered),
+        )
+        return filtered
+
     # ==========================================================================================================================
-    # Función del endpoint "search" para la ejecución de queries
+    # Función del endpoint "search" para la ejecución de queries — datasets (sin cambios)
     def search(self, text, filters=None):
         self.logger.info("[SEARCH] query=%s", text)
         ini_query = time.time()
@@ -154,6 +214,33 @@ class SearchEngine:
             return self.get_intent_results(keywords, text, filters)
 
         return self.get_keyword_results(text, filters)
+
+    # ==========================================================================================================================
+    # Nuevo: entrada pública para búsqueda de soluciones
+    def search_soluciones(self, text, filters=None):
+        """
+        Punto de entrada para la búsqueda de soluciones CRED.
+        Reutiliza el mismo clasificador keyword/intent que /search,
+        pero delega en métodos propios de soluciones.
+        """
+        self.logger.info("[SEARCH SOL] query=%s", text)
+        ini_query = time.time()
+
+        query_type = self.query_classifier.predict(
+            self.classifier_model.encode([text])
+        ).tolist()[0]
+
+        self.logger.info(
+            "[SEARCH SOL] query_type=%s classify_duration_s=%.3f",
+            "intent" if query_type == 1 else "keyword",
+            time.time() - ini_query,
+        )
+
+        if query_type == 1:
+            keywords = self.generative.get_keywords(text)
+            return self.get_intent_results_soluciones(keywords, text, filters)
+
+        return self.get_keyword_results_soluciones(text, filters)
 
     # ==========================================================================================================================
     def _dataset_uid_to_resource_id(self, results, payloads):
@@ -324,10 +411,46 @@ class SearchEngine:
             "sim_rows": it["sim_rows"],
         }
 
+    # ==========================================================================================================================
+    # Nuevo: scoring para una solución individual
+    def _score_and_hit_solucion(self, uid, sim_tit, sim_des, pl_tit, pl_des, threshold):
+        """
+        Calcula el score de una solución y devuelve el hit completo.
+        pl_tit tiene el payload completo (viene de soluciones_titulos).
+        """
+        score = (
+            self.pesos_soluciones["title"]       * sim_tit
+            + self.pesos_soluciones["description"] * sim_des
+        )
 
+        if score < (threshold or 0):
+            return None
+
+        meta = pl_tit or pl_des or {}
+
+        return {
+            # Identidad
+            "id":                uid,
+            # Texto principal
+            "nombre":            meta.get("nombre", meta.get("text", "")),
+            "descripcion":       pl_des.get("text", "") if pl_des else "",
+            # Metadatos
+            "entidad":           meta.get("entidad", ""),
+            "sector":            meta.get("sector", ""),
+            "categoria":         meta.get("categoria", ""),
+            "propuesta_de_valor": meta.get("propuesta_de_valor", ""),
+            "sobre_la_entidad":  meta.get("sobre_la_entidad", ""),
+            "url_herramienta":   meta.get("url_herramienta", ""),
+            "url_detalle":       meta.get("url_detalle", ""),
+            "fuente":            meta.get("fuente", "CRED"),
+            # Scoring
+            "score":             score,
+            "sim_title":         sim_tit,
+            "sim_description":   sim_des,
+        }
 
     # ========================================================================================================================== #
-    # Lógica completa de query → Qdrant → ranking
+    # Lógica completa de query → Qdrant → ranking — datasets (sin cambios)
     def search_single_query(self, query, threshold=None, limit=None, filters=None):
         ini_query = time.time()
 
@@ -408,8 +531,81 @@ class SearchEngine:
 
         return hits
 
+    # ==========================================================================================================================
+    # Nuevo: lógica query → Qdrant → ranking para soluciones
+    def search_single_query_soluciones(self, query, threshold=None, limit=None, filters=None):
+        """
+        Versión simplificada de search_single_query para soluciones:
+        solo 2 colecciones (titulos + descripciones), sin cabeceras ni contenidos.
+        El UID de cada solución es solucion_uid en el payload.
+        """
+        ini_query = time.time()
+
+        try:
+            tit, des = self.semantic.query_soluciones_collections(
+                query, k=self.k_soluciones, filters=filters
+            )
+        except QdrantAccessException as e:
+            self.logger.exception("[SEARCH SOL] Error querying Qdrant: %s", e)
+            raise
+
+        self.logger.debug(
+            "[SEARCH SOL] qdrant_query_duration_s=%.3f",
+            time.time() - ini_query,
+        )
+
+        # Mapear id_qdrant → (similitud, payload)
+        tit_sims     = dict(zip(tit.get("ids", []), tit.get("similarities", [])))
+        des_sims     = dict(zip(des.get("ids", []), des.get("similarities", [])))
+        tit_payloads = dict(zip(tit.get("ids", []), tit.get("payloads", [])))
+        des_payloads = dict(zip(des.get("ids", []), des.get("payloads", [])))
+
+        # Agrupar por solucion_uid (clave de negocio estable)
+        # Un mismo solucion_uid puede tener un punto en titulos y otro en descripciones
+        uid_to_tit = {}  # solucion_uid → (id_qdrant, sim, payload)
+        uid_to_des = {}
+
+        for qid, sim in tit_sims.items():
+            pl = tit_payloads.get(qid) or {}
+            uid = pl.get("solucion_uid")
+            if uid and (uid not in uid_to_tit or sim > uid_to_tit[uid][1]):
+                uid_to_tit[uid] = (qid, sim, pl)
+
+        for qid, sim in des_sims.items():
+            pl = des_payloads.get(qid) or {}
+            uid = pl.get("solucion_uid")
+            if uid and (uid not in uid_to_des or sim > uid_to_des[uid][1]):
+                uid_to_des[uid] = (qid, sim, pl)
+
+        all_uids = set(uid_to_tit.keys()) | set(uid_to_des.keys())
+
+        hits = []
+        for uid in all_uids:
+            _, sim_tit, pl_tit = uid_to_tit.get(uid, (None, 0.0, {}))
+            _, sim_des, pl_des = uid_to_des.get(uid, (None, 0.0, {}))
+
+            hit = self._score_and_hit_solucion(
+                uid, sim_tit, sim_des, pl_tit, pl_des, threshold
+            )
+            if hit:
+                hits.append(hit)
+
+        if not hits:
+            self.logger.debug("[SEARCH SOL] no_results threshold=%s", threshold)
+            return []
+
+        hits.sort(key=lambda x: x["score"], reverse=True)
+
+        hits = self._final_relevance_cutoff_soluciones(hits)
+        hits = self._lexical_overlap_filter_soluciones(query, hits)
+
+        if limit:
+            hits = hits[:limit]
+
+        return hits
+
     # ========================================================================================================================== #
-    # Búsqueda keyword → Salida API
+    # Búsqueda keyword → Salida API — datasets (sin cambios)
     def get_keyword_results(self, query, filters=None):
         self.logger.info("[KEYWORD] query=%s", query)
 
@@ -464,8 +660,46 @@ class SearchEngine:
             "additional": adaptativo
         }
 
+    # ==========================================================================================================================
+    # Nuevo: búsqueda keyword para soluciones
+    def get_keyword_results_soluciones(self, query, filters=None):
+        self.logger.info("[KEYWORD SOL] query=%s", query)
+
+        try:
+            hits = self.search_single_query_soluciones(
+                query,
+                threshold=self.umbral_similitud_soluciones,
+                limit=self.top_n_soluciones,
+                filters=filters,
+            )
+        except QdrantAccessException as e:
+            self.logger.exception("[KEYWORD SOL] Error accessing Qdrant: %s", e)
+            return {
+                "type": "error",
+                "detail": "Error accessing the database. Please try again later.",
+                "error": str(e),
+            }
+
+        if not hits:
+            self.logger.info("[KEYWORD SOL] no_results_for_query=%s", query)
+            return {
+                "type": "keywords",
+                "total": {"value": 0},
+                "hits": [],
+                "intro": RESPUESTA_NO_RESULTADOS_SOLUCIONES,
+                "additional": "",
+            }
+
+        return {
+            "type": "keywords",
+            "total": {"value": len(hits)},
+            "hits": hits,
+            "intro": "",
+            "additional": "",
+        }
+
     # ========================================================================================================================== #
-    # Intent search -> multiple keywords
+    # Intent search → múltiples keywords — datasets (sin cambios)
     def get_intent_results(self, queries, intent, filters):
         self.logger.info("[INTENT] intent=%s", intent)
 
@@ -542,4 +776,66 @@ class SearchEngine:
             "hits": resultados_finales,
             "intro": queries.intro,
             "additional": adaptativo
+        }
+
+    # ==========================================================================================================================
+    # Nuevo: intent search para soluciones
+    def get_intent_results_soluciones(self, queries, intent, filters):
+        self.logger.info("[INTENT SOL] intent=%s", intent)
+
+        resultados_finales = []
+        total_hits = 0
+        ya_encontrados = set()
+
+        seen_queries = set()
+        for q in (queries.keywords or [])[:self.intent_max_keywords]:
+            query = q.query
+            query_key = (query or "").strip().lower()
+            if not query_key or query_key in seen_queries:
+                continue
+            seen_queries.add(query_key)
+            self.logger.debug("[INTENT SOL] running_subquery=%s", query)
+
+            try:
+                hits = self.search_single_query_soluciones(
+                    query,
+                    threshold=self.umbral_similitud_generativo_soluciones,
+                    limit=self.top_n_soluciones,
+                    filters=filters,
+                )
+            except QdrantAccessException as e:
+                self.logger.exception("[INTENT SOL] Error accessing Qdrant: %s", e)
+                return {
+                    "type": "error",
+                    "detail": "Error accessing the database. Please try again later.",
+                    "error": str(e),
+                }
+
+            hits = [r for r in hits if r["id"] not in ya_encontrados]
+
+            if hits:
+                for r in hits:
+                    ya_encontrados.add(r["id"])
+                q_data = q.model_dump()
+                q_data["resultados"] = {"hits": hits}
+                total_hits += len(hits)
+                resultados_finales.append(q_data)
+
+        self.logger.info("[INTENT SOL] total_hits=%s", total_hits)
+
+        if total_hits == 0:
+            return {
+                "type": "intent",
+                "total": 0,
+                "hits": [],
+                "intro": RESPUESTA_NO_RESULTADOS_SOLUCIONES,
+                "additional": "",
+            }
+
+        return {
+            "type": "intent",
+            "total": total_hits,
+            "hits": resultados_finales,
+            "intro": queries.intro,
+            "additional": "",
         }

@@ -113,15 +113,27 @@ class DbEngine:
             "api-key": QDRANT_API_KEY,
         }
 
+        # ── Colecciones de datasets (sin cambios) ─────────────────
         self.collections = {
-            "titulos": CollectionWrapper("titulos", QDRANT_URL, self.headers, VERIFY_TLS, self.session),
+            "titulos":      CollectionWrapper("titulos",      QDRANT_URL, self.headers, VERIFY_TLS, self.session),
             "descripciones": CollectionWrapper("descripciones", QDRANT_URL, self.headers, VERIFY_TLS, self.session),
-            "cabeceras": CollectionWrapper("cabeceras", QDRANT_URL, self.headers, VERIFY_TLS, self.session),
-            "contenidos": CollectionWrapper("contenidos", QDRANT_URL, self.headers, VERIFY_TLS, self.session),
+            "cabeceras":    CollectionWrapper("cabeceras",    QDRANT_URL, self.headers, VERIFY_TLS, self.session),
+            "contenidos":   CollectionWrapper("contenidos",   QDRANT_URL, self.headers, VERIFY_TLS, self.session),
         }
 
-        # Debug inicial
+        # ── Colecciones de soluciones CRED ────────────────────────
+        self.collections_soluciones = {
+            "soluciones_titulos":      CollectionWrapper("soluciones_titulos",      QDRANT_URL, self.headers, VERIFY_TLS, self.session),
+            "soluciones_descripciones": CollectionWrapper("soluciones_descripciones", QDRANT_URL, self.headers, VERIFY_TLS, self.session),
+        }
+
+        # Debug inicial — datasets
         for name, wrapper in self.collections.items():
+            count = self._count_collection(wrapper.name)
+            logger.info("[QDRANT] Collection %s: %s documents", name, count)
+
+        # Debug inicial — soluciones
+        for name, wrapper in self.collections_soluciones.items():
             count = self._count_collection(wrapper.name)
             logger.info("[QDRANT] Collection %s: %s documents", name, count)
 
@@ -130,6 +142,13 @@ class DbEngine:
 
     def get_all_collections(self):
         return self.collections
+
+    # ── Nuevo: acceso a colecciones de soluciones ─────────────────
+    def get_soluciones_collection(self, name):
+        return self.collections_soluciones.get(name)
+
+    def get_all_soluciones_collections(self):
+        return self.collections_soluciones
 
     def close(self):
         if getattr(self, "session", None):
@@ -287,7 +306,7 @@ class DbEngine:
                 f"[DbEngine] Error in get_all_resources_by_dataset_uid({collection}): {e}"
             )
 
-    # Búsqueda filtrada sin query
+    # Búsqueda filtrada sin query — datasets (sin cambios)
     def get_filtered_items(self, filters, limit=None, page_size=1000):
         items = []
         offset = None
@@ -360,6 +379,73 @@ class DbEngine:
         except Exception as e:
             raise QdrantAccessException(f"[DbEngine] Error in get_filtered_items: {e}")
 
+    # ── Nuevo: búsqueda filtrada sin query — soluciones CRED ──────
+    def get_filtered_soluciones(self, filters, limit=None, page_size=500):
+        """
+        Equivalente a get_filtered_items pero para soluciones_titulos.
+        Mapea los campos del payload de soluciones.
+        """
+        items = []
+        offset = None
+
+        try:
+            while True:
+                if limit is None:
+                    batch_limit = page_size
+                else:
+                    remaining = limit - len(items)
+                    if remaining <= 0:
+                        break
+                    batch_limit = min(page_size, remaining)
+
+                body = {
+                    "filter": filters,
+                    "with_payload": True,
+                    "limit": batch_limit,
+                }
+                if offset is not None:
+                    body["offset"] = offset
+
+                resp = self.session.post(
+                    f"{QDRANT_URL}/collections/soluciones_titulos/points/scroll",
+                    headers=self.headers,
+                    verify=VERIFY_TLS,
+                    json=body,
+                    timeout=20,
+                )
+
+                if resp.status_code != 200:
+                    raise QdrantAccessException(
+                        f"Qdrant get_filtered_soluciones failed ({resp.status_code}): {resp.text}"
+                    )
+
+                result = resp.json().get("result", {}) or {}
+                pts = result.get("points", []) or []
+
+                for pt in pts:
+                    payload = pt.get("payload", {}) or {}
+                    items.append({
+                        "id":                payload.get("solucion_uid"),
+                        "nombre":            payload.get("nombre", ""),
+                        "entidad":           payload.get("entidad", ""),
+                        "sector":            payload.get("sector", ""),
+                        "categoria":         payload.get("categoria", ""),
+                        "propuesta_de_valor": payload.get("propuesta_de_valor", ""),
+                        "sobre_la_entidad":  payload.get("sobre_la_entidad", ""),
+                        "url_herramienta":   payload.get("url_herramienta", ""),
+                        "url_detalle":       payload.get("url_detalle", ""),
+                        "fuente":            payload.get("fuente", "CRED"),
+                    })
+
+                next_offset = result.get("next_page_offset")
+                if next_offset is None or not pts:
+                    break
+                offset = next_offset
+
+            return items
+
+        except Exception as e:
+            raise QdrantAccessException(f"[DbEngine] Error in get_filtered_soluciones: {e}")
 
     # Recupera un payload individual por ID
     def _get_payload(self, collection, id):

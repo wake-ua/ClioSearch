@@ -180,6 +180,41 @@ def compute_facets(results: list) -> dict:
     }
 
 
+# ── Nuevo: facetas para soluciones ────────────────────────────────────
+def compute_facets_soluciones(results: list) -> dict:
+    """
+    Calcula facetas para soluciones CRED:
+    sector, categoria, entidad, fuente.
+    """
+    sector_counts    = Counter()
+    categoria_counts = Counter()
+    entidad_counts   = Counter()
+    fuente_counts    = Counter()
+
+    for item in results:
+        if v := item.get("sector"):
+            sector_counts[v] += 1
+        if v := item.get("categoria"):
+            categoria_counts[v] += 1
+        if v := item.get("entidad"):
+            entidad_counts[v] += 1
+        if v := item.get("fuente"):
+            fuente_counts[v] += 1
+
+    def to_solr_list(counter: Counter) -> list:
+        result = []
+        for k, v in counter.most_common():
+            result.extend([k, v])
+        return result
+
+    return {
+        "sector":    to_solr_list(sector_counts),
+        "categoria": to_solr_list(categoria_counts),
+        "entidad":   to_solr_list(entidad_counts),
+        "fuente":    to_solr_list(fuente_counts),
+    }
+
+
 def flatten_intent_hits(intent_hits: list) -> list:
     """
     Convierte hits de intención (agrupados por query) a lista plana de datasets,
@@ -198,7 +233,7 @@ def flatten_intent_hits(intent_hits: list) -> list:
 
 
 # =====================================================================
-# Endpoint principal: /search
+# Endpoint principal: /search  — SIN CAMBIOS
 # =====================================================================
 
 @app.get("/search")
@@ -397,6 +432,174 @@ def search_api(
 
 
 # =====================================================================
+# Endpoint: /soluciones  — NUEVO
+# =====================================================================
+
+@app.get("/soluciones")
+def soluciones_api(
+    request: Request,
+    q: Optional[str] = Query(None),
+    sector: Optional[List[str]] = Query(None),
+    categoria: Optional[List[str]] = Query(None),
+    entidad: Optional[List[str]] = Query(None),
+    fuente: Optional[List[str]] = Query(None),
+    page: int = Query(1, ge=1),
+    rows: int = Query(20, ge=1, le=500),
+    body: Optional[dict] = Body(None),
+):
+    client_ip = request.client.host
+    t_start = time.time()
+
+    # ------------------------------------------------------------------
+    # Lectura de parámetros desde body
+    # ------------------------------------------------------------------
+    if body:
+        q        = body.get("query") or body.get("q") or q
+        sector   = body.get("sector")   or sector
+        categoria = body.get("categoria") or categoria
+        entidad  = body.get("entidad")  or entidad
+        fuente   = body.get("fuente")   or fuente
+        page     = int(body.get("page", page))
+        rows     = int(body.get("rows", rows))
+
+    # ------------------------------------------------------------------
+    # Construcción de filtros Qdrant
+    # ------------------------------------------------------------------
+    filters = {"must": []}
+
+    if sector:
+        filters["must"].append({"key": "sector",    "match": {"any": sector}})
+    if categoria:
+        filters["must"].append({"key": "categoria", "match": {"any": categoria}})
+    if entidad:
+        filters["must"].append({"key": "entidad",   "match": {"any": entidad}})
+    if fuente:
+        filters["must"].append({"key": "fuente",    "match": {"any": fuente}})
+
+    if not filters["must"]:
+        filters = None
+
+    # ------------------------------------------------------------------
+    # Tipo de búsqueda
+    # ------------------------------------------------------------------
+    search_type = "with_query" if q else "filters_only"
+
+    # ------------------------------------------------------------------
+    # Ejecución
+    # ------------------------------------------------------------------
+    intro = ""
+    query_classification = "filters_only"
+    intent_groups = []
+
+    if not q:
+        results = db.get_filtered_soluciones(filters)
+
+    else:
+        r_search = search.search_soluciones(q, filters=filters)
+
+        intro = r_search.get("intro", "")
+        query_classification = r_search.get("type", "keywords")
+        raw_hits = r_search.get("hits", [])
+
+        if query_classification == "intent":
+            intent_groups = raw_hits
+            results = flatten_intent_hits(raw_hits)
+        else:
+            results = raw_hits
+
+    # ------------------------------------------------------------------
+    # Filtrado post-búsqueda semántica
+    # ------------------------------------------------------------------
+    if sector:
+        results = [r for r in results if r.get("sector") in sector]
+    if categoria:
+        results = [r for r in results if r.get("categoria") in categoria]
+    if entidad:
+        results = [r for r in results if r.get("entidad") in entidad]
+    if fuente:
+        results = [r for r in results if r.get("fuente") in fuente]
+
+    if intent_groups and (sector or categoria or entidad):
+        filtered_groups = []
+        for group in intent_groups:
+            hits = (group.get("resultados") or {}).get("hits", [])
+            if sector:
+                hits = [h for h in hits if h.get("sector") in sector]
+            if categoria:
+                hits = [h for h in hits if h.get("categoria") in categoria]
+            if entidad:
+                hits = [h for h in hits if h.get("entidad") in entidad]
+            if hits:
+                group = dict(group)
+                group["resultados"] = {"hits": hits}
+                filtered_groups.append(group)
+        intent_groups = filtered_groups
+
+    # ------------------------------------------------------------------
+    # Facetas
+    # ------------------------------------------------------------------
+    facet_fields = compute_facets_soluciones(results)
+
+    # ------------------------------------------------------------------
+    # Paginación
+    # ------------------------------------------------------------------
+    total = len(results)
+    start_offset = (page - 1) * rows
+    docs = results[start_offset:start_offset + rows]
+
+    # ------------------------------------------------------------------
+    # Tiempo de respuesta
+    # ------------------------------------------------------------------
+    q_time_ms = round((time.time() - t_start) * 1000)
+
+    # ------------------------------------------------------------------
+    # Params para responseHeader
+    # ------------------------------------------------------------------
+    params = {
+        "type": search_type,
+        "query_classification": query_classification,
+        "rows": rows,
+        "start": start_offset,
+    }
+    if q:
+        params["q"] = q
+    if sector:
+        params["sector"] = sector
+    if categoria:
+        params["categoria"] = categoria
+    if entidad:
+        params["entidad"] = entidad
+    if fuente:
+        params["fuente"] = fuente
+    if intro:
+        params["intro"] = intro
+
+    # ------------------------------------------------------------------
+    # Respuesta (mismo formato Solr que /search)
+    # ------------------------------------------------------------------
+    response = {
+        "responseHeader": {
+            "status": 0,
+            "QTime": q_time_ms,
+            "params": params,
+        },
+        "response": {
+            "numFound": total,
+            "start": start_offset,
+            "docs": docs,
+        },
+        "facet_counts": {
+            "facet_fields": facet_fields,
+        },
+        "intent_groups": intent_groups,
+    }
+
+    log.save_log(q, q_time_ms / 1000, client_ip)
+
+    return response
+
+
+# =====================================================================
 # Endpoint: dataset completo
 # =====================================================================
 
@@ -499,9 +702,8 @@ def read_item(titulo: str):
     return semantic.similar_items(titulo)
 
 
-
 # =====================================================================
-# Endpoint: Petición de inclusiónn de un nuevo espacio de datos
+# Endpoint: Petición de inclusión de un nuevo espacio de datos
 # =====================================================================
 
 @app.post("/register")

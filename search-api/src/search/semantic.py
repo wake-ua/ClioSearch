@@ -32,11 +32,15 @@ class SemanticEngine:
         self.db = db
         self.generative = generative
 
-        # Recuperar colecciónes de la DB
+        # Recuperar colecciones de datasets (sin cambios)
         self.col_titulo = db.get_collection("titulos")
         self.col_desc = db.get_collection("descripciones")
         self.col_headers = db.get_collection("cabeceras")
         self.col_data = db.get_collection("contenido")
+
+        # Recuperar colecciones de soluciones CRED
+        self.col_sol_titulo = db.get_soluciones_collection("soluciones_titulos")
+        self.col_sol_desc   = db.get_soluciones_collection("soluciones_descripciones")
 
     # -----------------------------------------------------------------------------------------------------------
     # Función del endpoint "similar"
@@ -107,6 +111,7 @@ class SemanticEngine:
             }
 
     # -----------------------------------------------------------------------------------------------------------
+    # Consulta las 4 colecciones de datasets en paralelo (sin cambios)
     def query_collections(self, query, k=None, filters=None):
         emb = self.embed(query)
         collections = self.db.get_all_collections()
@@ -154,6 +159,45 @@ class SemanticEngine:
             results.get("descripciones", {}),
             results.get("cabeceras", {}),
             results.get("contenidos", {}),
+        )
+
+    # -----------------------------------------------------------------------------------------------------------
+    # Nuevo: consulta las 2 colecciones de soluciones en paralelo
+    def query_soluciones_collections(self, query, k=None, filters=None):
+        """
+        Consulta soluciones_titulos y soluciones_descripciones en paralelo.
+        Devuelve (tit, des) con la misma estructura que query_collections.
+        Los filtros se pasan directamente a Qdrant (se aplican en la búsqueda vectorial).
+        """
+        emb = self.embed(query)
+        collections = self.db.get_all_soluciones_collections()
+        results = {}
+
+        def run_query(name, collection):
+            return name, collection.query(
+                query_embeddings=[emb],
+                n_results=k,
+                filters=filters,
+                with_payload=True,
+            )
+
+        with ThreadPoolExecutor(max_workers=len(collections)) as executor:
+            futures = [
+                executor.submit(run_query, name, collection)
+                for name, collection in collections.items()
+            ]
+            for future in futures:
+                name, data = future.result()
+                similarities = [1.0 - d for d in data["distances"]] if data["distances"] else []
+                results[name] = {
+                    "ids":          data["ids"],
+                    "similarities": similarities,
+                    "payloads":     data["payloads"],
+                }
+
+        return (
+            results.get("soluciones_titulos", {}),
+            results.get("soluciones_descripciones", {}),
         )
 
     # ========================================================================================================================== #

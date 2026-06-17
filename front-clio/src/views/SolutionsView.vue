@@ -1,102 +1,94 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
-import { Search, SlidersHorizontal, X, ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { Search, SlidersHorizontal, X, ChevronLeft, ChevronRight, ChevronDown, Bot } from 'lucide-vue-next'
 import SolutionCard from '@/components/SolutionCard.vue'
+import { useSolucionesSearchRequest } from '@/composables/useSearchRequest'
+import { useSearchResults } from '@/composables/useSearchResults'
 
 const PAGE_SIZE = 20
 
-const allSoluciones = ref([])
-const inputQuery = ref('')   // lo que escribe el usuario en el input
-const query = ref('')        // el que realmente filtra (se aplica al buscar)
+// ── Estado de búsqueda ───────────────────────────────────────────────────────
+const query         = ref('')
+const inputQuery    = ref('')
+const loading       = ref(false)
+const error         = ref(null)
+const results       = ref([])
+const totalCount    = ref(0)
+const intentGroups  = ref([])
+const queryClassification = ref('keywords')
+const expandedIntentGroup = ref('')
+const responseTimeMs = ref(null)
+const assistantIntro = ref('')
+const hasSearched   = ref(false)
+const currentPage   = ref(1)
+const resultsSection = ref(null)
+const showMobileFilters = ref(false)
+
+// ── Filtros ──────────────────────────────────────────────────────────────────
 const selectedCategoria = ref('all')
-const selectedSector = ref('all')
-const loading = ref(true)
-const currentPage = ref(1)
+const selectedSector    = ref('all')
+const availableCategorias = ref([])
+const availableSectores   = ref([])
 
-// ── Cargar y parsear CSV ─────────────────────────────────────────────────────
-function parseCSV(text) {
-  const lines = text.split('\n')
-  const headers = parseCSVLine(lines[0])
-  return lines
-    .slice(1)
-    .filter((l) => l.trim())
-    .map((line) => {
-      const values = parseCSVLine(line)
-      return Object.fromEntries(headers.map((h, i) => [h.trim(), (values[i] || '').trim()]))
-    })
-}
+// ── useSearchResults (reutiliza la lógica de dedup, sort, intent groups) ─────
+// Adaptamos los campos: para soluciones "title" viene en "nombre",
+// así que antes de pasar a useSearchResults normalizamos el campo.
+// useSearchResults espera `item.title`, que en soluciones es `item.nombre`.
+// Lo mapeamos en prepareForResults computed.
+const resultsForComposable = computed(() =>
+  results.value.map((s) => ({
+    ...s,
+    // useSearchResults usa .title y .description internamente
+    title: s.nombre || s.title || '',
+    description: s.descripcion || s.description || '',
+  }))
+)
 
-function parseCSVLine(line) {
-  const result = []
-  let current = ''
-  let inQuotes = false
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i]
-    if (char === '"') {
-      if (inQuotes && line[i + 1] === '"') { current += '"'; i++ }
-      else inQuotes = !inQuotes
-    } else if (char === ',' && !inQuotes) {
-      result.push(current)
-      current = ''
-    } else {
-      current += char
-    }
-  }
-  result.push(current)
-  return result
-}
-
-onMounted(async () => {
-  try {
-    const res = await fetch('/soluciones_cred.csv')
-    const text = await res.text()
-    allSoluciones.value = parseCSV(text)
-  } catch (e) {
-    console.error('Error cargando CSV:', e)
-  } finally {
-    loading.value = false
-  }
+const {
+  normalizeWhitespace,
+  filteredResults,
+  filteredIntentGroups,
+  resultCount,
+  hasAnyResults,
+  getIntentGroupKey,
+} = useSearchResults({
+  results: resultsForComposable,
+  totalCount,
+  intentGroups,
+  query,
+  selectedSource: ref('all'),
+  selectedFormats: ref([]),
+  sortBy: ref('relevance'),
+  queryClassification,
+  loading,
+  error,
+  assistantIntro,
+  hasSearched,
 })
 
-// ── Opciones de filtros ──────────────────────────────────────────────────────
-const categorias = computed(() => {
-  const set = new Set(allSoluciones.value.map((s) => s.categoria).filter(Boolean))
-  return [...set].sort()
-})
-
-const sectores = computed(() => {
-  const set = new Set(allSoluciones.value.map((s) => s.sector).filter(Boolean))
-  return [...set].sort()
-})
-
-// ── Filtrado ─────────────────────────────────────────────────────────────────
-const filtered = computed(() => {
-  const q = query.value.toLowerCase().trim()
-  return allSoluciones.value.filter((s) => {
-    const matchesQuery =
-      !q ||
-      (s.nombre || '').toLowerCase().includes(q) ||
-      (s.descripcion || '').toLowerCase().includes(q) ||
-      (s.entidad || '').toLowerCase().includes(q) ||
-      (s.propuesta_de_valor || '').toLowerCase().includes(q)
-    const matchesCategoria = selectedCategoria.value === 'all' || s.categoria === selectedCategoria.value
-    const matchesSector = selectedSector.value === 'all' || s.sector === selectedSector.value
-    return matchesQuery && matchesCategoria && matchesSector
-  })
+// ── Composable de petición ───────────────────────────────────────────────────
+const { runSolucionesSearch, runSolucionesFilter } = useSolucionesSearchRequest({
+  query,
+  loading,
+  error,
+  results,
+  totalCount,
+  intentGroups,
+  queryClassification,
+  expandedIntentGroup,
+  responseTimeMs,
+  assistantIntro,
+  availableCategorias,
+  availableSectores,
+  selectedCategoria,
+  selectedSector,
+  resultsSection,
+  getIntentGroupKey,
+  normalizeWhitespace,
 })
 
 // ── Paginación ───────────────────────────────────────────────────────────────
-
-// Resetear a página 1 cuando cambian los filtros o la búsqueda
-watch([query, selectedCategoria, selectedSector], () => {
-  currentPage.value = 1
-})
-
-const onSearch = () => {
-  query.value = inputQuery.value
-}
-
-const totalPages = computed(() => Math.ceil(filtered.value.length / PAGE_SIZE))
+const totalPages = computed(() => Math.ceil(totalCount.value / PAGE_SIZE))
 
 const paginationPages = computed(() => {
   const total = totalPages.value
@@ -116,18 +108,65 @@ const paginationPages = computed(() => {
   return withEllipsis
 })
 
-const paginatedResults = computed(() => {
-  const start = (currentPage.value - 1) * PAGE_SIZE
-  return filtered.value.slice(start, start + PAGE_SIZE)
-})
-
-const goToPage = (page) => {
+const goToPage = async (page) => {
   if (page < 1 || page > totalPages.value || page === currentPage.value) return
   currentPage.value = page
+  if (query.value.trim()) {
+    await runSolucionesSearch(page)
+  } else {
+    await runSolucionesFilter(page)
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
-// ── Filtros ──────────────────────────────────────────────────────────────────
+// ── Acciones ─────────────────────────────────────────────────────────────────
+const onSearch = async () => {
+  query.value = inputQuery.value
+  hasSearched.value = true
+  currentPage.value = 1
+  if (query.value.trim()) {
+    await runSolucionesSearch(1)
+  } else {
+    await runSolucionesFilter(1)
+  }
+}
+
+const clearFilters = () => {
+  selectedCategoria.value = 'all'
+  selectedSector.value = 'all'
+  query.value = ''
+  inputQuery.value = ''
+  currentPage.value = 1
+  runSolucionesFilter(1)
+}
+
+// Relanzar cuando cambian los filtros
+watch([selectedCategoria, selectedSector], () => {
+  currentPage.value = 1
+  if (query.value.trim()) {
+    runSolucionesSearch(1)
+  } else {
+    runSolucionesFilter(1)
+  }
+})
+
+// Intent groups
+const isIntentGroupOpen = (groupKey) => expandedIntentGroup.value === groupKey
+const toggleIntentGroup = (groupKey) => {
+  expandedIntentGroup.value = expandedIntentGroup.value === groupKey ? '' : groupKey
+}
+
+const applyIntentSuggestion = async (suggestedQuery) => {
+  const next = (suggestedQuery || '').trim()
+  if (!next) return
+  inputQuery.value = next
+  query.value = next
+  hasSearched.value = true
+  currentPage.value = 1
+  await runSolucionesSearch(1)
+}
+
+// ── Filtros activos ───────────────────────────────────────────────────────────
 const activeFiltersCount = computed(() => {
   let count = 0
   if (selectedCategoria.value !== 'all') count++
@@ -135,14 +174,10 @@ const activeFiltersCount = computed(() => {
   return count
 })
 
-const clearFilters = () => {
-  selectedCategoria.value = 'all'
-  selectedSector.value = 'all'
-  query.value = ''
-  inputQuery.value = ''
-}
-
-const showMobileFilters = ref(false)
+// ── Carga inicial: traer todas las soluciones para poblar filtros ─────────────
+onMounted(async () => {
+  await runSolucionesFilter(1)
+})
 </script>
 
 <template>
@@ -178,7 +213,7 @@ const showMobileFilters = ref(false)
                 v-if="inputQuery"
                 type="button"
                 class="p-1.5 text-slate-400 hover:text-slate-600"
-                @click="inputQuery = ''; query = ''"
+                @click="inputQuery = ''; query = ''; currentPage = 1; runSolucionesFilter(1)"
               >
                 <X class="h-4 w-4" />
               </button>
@@ -197,7 +232,7 @@ const showMobileFilters = ref(false)
   </div>
 
   <!-- CONTENIDO -->
-  <section class="max-w-7xl mx-auto px-4 py-8">
+  <section ref="resultsSection" class="max-w-7xl mx-auto px-4 py-8">
 
     <!-- Botón filtros mobile -->
     <div class="mb-4 flex items-center justify-between gap-3 lg:hidden">
@@ -215,7 +250,7 @@ const showMobileFilters = ref(false)
       <button
         v-if="activeFiltersCount > 0"
         type="button"
-        class="text-sm font-medium text-blue-600 hover:text-blue-700"
+        class="text-xs font-medium text-blue-600 hover:text-blue-700"
         @click="clearFilters"
       >
         Clear filters
@@ -247,7 +282,7 @@ const showMobileFilters = ref(false)
                 <span class="text-sm text-slate-700">All</span>
               </label>
               <label
-                v-for="cat in categorias"
+                v-for="cat in availableCategorias"
                 :key="cat"
                 class="flex items-center gap-2 cursor-pointer"
               >
@@ -266,7 +301,7 @@ const showMobileFilters = ref(false)
                 <span class="text-sm text-slate-700">All</span>
               </label>
               <label
-                v-for="sec in sectores"
+                v-for="sec in availableSectores"
                 :key="sec"
                 class="flex items-center gap-2 cursor-pointer"
               >
@@ -279,13 +314,31 @@ const showMobileFilters = ref(false)
       </div>
 
       <!-- RESULTADOS -->
-      <div class="flex-1 min-w-0">
+      <div class="flex-1 min-w-0 space-y-2">
+
+        <!-- Assistant intro (cuando hay query y la API devuelve intro) -->
+        <div
+          v-if="hasSearched && assistantIntro"
+          class="mb-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm"
+        >
+          <div class="flex items-center gap-3">
+            <span class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+              <Bot class="h-5 w-5" />
+            </span>
+            <h3 class="text-xl font-semibold text-slate-900">Assistant Response</h3>
+          </div>
+          <p class="mt-4 text-base leading-7 text-slate-700">{{ assistantIntro }}</p>
+        </div>
+
         <!-- Contador -->
         <div class="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <p class="text-sm text-slate-700">
-            <span class="font-semibold text-slate-900">{{ filtered.length }}</span>
-            {{ filtered.length === 1 ? 'solution found' : 'solutions found' }}
-            <span v-if="query" class="text-slate-500"> for <span class="font-semibold text-blue-700">"{{ query }}"</span></span>
+            <span class="font-semibold text-slate-900">{{ totalCount }}</span>
+            {{ totalCount === 1 ? 'solution found' : 'solutions found' }}
+            <span v-if="query" class="text-slate-500">
+              for <span class="font-semibold text-blue-700">"{{ query }}"</span>
+            </span>
+            <span v-if="responseTimeMs" class="text-slate-500"> in {{ responseTimeMs }} ms</span>
             <span v-if="totalPages > 1" class="text-slate-500"> · page {{ currentPage }} of {{ totalPages }}</span>
           </p>
         </div>
@@ -304,17 +357,62 @@ const showMobileFilters = ref(false)
           </div>
         </div>
 
-        <!-- Grid de cards -->
-        <div v-else-if="paginatedResults.length > 0" class="space-y-4">
+        <!-- Intent groups -->
+        <template v-else-if="queryClassification === 'intent'">
+          <div
+            v-for="group in filteredIntentGroups"
+            :key="group._groupKey"
+            class="mb-4 rounded-xl border border-slate-200 bg-white"
+          >
+            <button
+              type="button"
+              class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 hover:cursor-pointer rounded-xl"
+              @click="toggleIntentGroup(group._groupKey)"
+            >
+              <div class="min-w-0">
+                <h3 class="text-base font-semibold text-slate-900">{{ group.title || group.query }}</h3>
+                <p v-if="group.description" class="text-sm text-slate-600 truncate">{{ group.description }}</p>
+              </div>
+              <div class="shrink-0 flex items-center gap-2">
+                <button
+                  type="button"
+                  class="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                  @click.stop="applyIntentSuggestion(group.query)"
+                >
+                  Use this query
+                </button>
+                <span class="inline-flex items-center rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">
+                  {{ group.resultados.hits.length }} results
+                </span>
+                <ChevronDown
+                  :class="['w-4 h-4 text-slate-500 transition-transform', isIntentGroupOpen(group._groupKey) ? 'rotate-180' : '']"
+                />
+              </div>
+            </button>
+            <div v-if="isIntentGroupOpen(group._groupKey)" class="space-y-2 px-4 pb-4">
+              <SolutionCard
+                v-for="solucion in group.resultados.hits"
+                :key="solucion.id"
+                :solucion="solucion"
+              />
+            </div>
+          </div>
+        </template>
+
+        <!-- Keyword results -->
+        <template v-else-if="!loading && filteredResults.length > 0">
           <SolutionCard
-            v-for="(solucion, i) in paginatedResults"
-            :key="i"
+            v-for="solucion in filteredResults"
+            :key="solucion.id"
             :solucion="solucion"
           />
-        </div>
+        </template>
 
         <!-- Sin resultados -->
-        <div v-else class="rounded-2xl border border-slate-200 bg-white px-6 py-8 text-center">
+        <div
+          v-else-if="!loading && hasSearched && !hasAnyResults"
+          class="rounded-2xl border border-slate-200 bg-white px-6 py-8 text-center"
+        >
           <p class="text-lg font-semibold text-slate-900">No solutions found</p>
           <p class="mt-2 text-sm text-slate-600">Try different terms or clear the filters.</p>
           <button
@@ -326,9 +424,14 @@ const showMobileFilters = ref(false)
           </button>
         </div>
 
-        <!-- Paginación -->
+        <!-- Error -->
+        <div v-if="error && !loading" class="text-center text-red-500 py-6">
+          {{ error }}
+        </div>
+
+        <!-- Paginación (solo en modo keyword) -->
         <div
-          v-if="!loading && totalPages > 1"
+          v-if="!loading && totalPages > 1 && queryClassification !== 'intent'"
           class="mt-6 flex items-center justify-center gap-1"
         >
           <button
@@ -377,10 +480,7 @@ const showMobileFilters = ref(false)
 
   <!-- DRAWER FILTROS MOBILE -->
   <Teleport to="body">
-    <div
-      v-if="showMobileFilters"
-      class="fixed inset-0 z-50 flex"
-    >
+    <div v-if="showMobileFilters" class="fixed inset-0 z-50 flex">
       <div class="absolute inset-0 bg-black/40" @click="showMobileFilters = false"></div>
       <div class="relative ml-auto h-full w-80 overflow-y-auto bg-white p-6 shadow-xl space-y-6">
         <div class="flex items-center justify-between">
@@ -397,7 +497,7 @@ const showMobileFilters = ref(false)
               <input type="radio" v-model="selectedCategoria" value="all" class="accent-blue-600" />
               <span class="text-sm text-slate-700">All</span>
             </label>
-            <label v-for="cat in categorias" :key="cat" class="flex items-center gap-2 cursor-pointer">
+            <label v-for="cat in availableCategorias" :key="cat" class="flex items-center gap-2 cursor-pointer">
               <input type="radio" v-model="selectedCategoria" :value="cat" class="accent-blue-600" />
               <span class="text-sm text-slate-700">{{ cat }}</span>
             </label>
@@ -411,7 +511,7 @@ const showMobileFilters = ref(false)
               <input type="radio" v-model="selectedSector" value="all" class="accent-blue-600" />
               <span class="text-sm text-slate-700">All</span>
             </label>
-            <label v-for="sec in sectores" :key="sec" class="flex items-center gap-2 cursor-pointer">
+            <label v-for="sec in availableSectores" :key="sec" class="flex items-center gap-2 cursor-pointer">
               <input type="radio" v-model="selectedSector" :value="sec" class="accent-blue-600" />
               <span class="text-sm text-slate-700">{{ sec }}</span>
             </label>
@@ -423,7 +523,7 @@ const showMobileFilters = ref(false)
           class="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
           @click="showMobileFilters = false"
         >
-          View {{ filtered.length }} results
+          View {{ totalCount }} results
         </button>
       </div>
     </div>
