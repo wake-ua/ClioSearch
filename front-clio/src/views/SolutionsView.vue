@@ -327,7 +327,7 @@ onMounted(async () => {
             </span>
             <h3 class="text-xl font-semibold text-slate-900">Assistant Response</h3>
           </div>
-          <p class="mt-4 text-base leading-7 text-slate-700">{{ assistantIntro }}</p>
+          <p class="mt-4 text-base leading-7 text-slate-700" v-html="assistantIntro"></p>
         </div>
 
         <!-- Contador -->

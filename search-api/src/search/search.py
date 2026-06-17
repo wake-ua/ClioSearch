@@ -37,7 +37,7 @@ RESPUESTA_ADICIONAL = (
     ""
 )
 RESPUESTA_NO_RESULTADOS = "<p>Unfortunately, we do not currently have those data.</p>"
-RESPUESTA_NO_RESULTADOS_SOLUCIONES = "<p>No se han encontrado soluciones que coincidan con tu búsqueda.</p>"
+RESPUESTA_NO_RESULTADOS_SOLUCIONES = "No se han encontrado soluciones que coincidan con tu búsqueda."
 
 # Modelo fijo para el clasificador de queries — NO cambiar.
 # El pickle fue entrenado con este modelo (384 dims) y no es regenerable.
@@ -433,7 +433,7 @@ class SearchEngine:
             "id":                uid,
             # Texto principal
             "nombre":            meta.get("nombre", meta.get("text", "")),
-            "descripcion":       pl_des.get("text", "") if pl_des else "",
+            "descripcion":       meta.get("descripcion", pl_des.get("text", "") if pl_des else ""),
             # Metadatos
             "entidad":           meta.get("entidad", ""),
             "sector":            meta.get("sector", ""),
