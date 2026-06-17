@@ -15,7 +15,7 @@
             Explore our federation of data space catalogues and access thousands of datasets across various domains.
           </p>
           <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-green-500/30 bg-green-500/10 px-4 py-1.5 text-sm text-green-300">
-            <span class="h-1.5 w-1.5 rounded-full bg-green-400 shrink-0"></span>
+            <Globe class="h-4 w-4 shrink-0" />
             Federated Data Network
           </p>
         </div>
@@ -35,6 +35,7 @@
 
 
 <script setup>
+import { Globe } from 'lucide-vue-next'
 import DSCard from '@/components/DSCard.vue'
 
 const DSList = [

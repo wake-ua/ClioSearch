@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { UploadCloud, FileText, FlaskConical, Download, CheckCircle, X } from 'lucide-vue-next'
+import { UploadCloud, FileText, FlaskConical, Download, CheckCircle, X, ShieldCheck } from 'lucide-vue-next'
 
 const dragOver = ref(false)
 const file = ref(null)
@@ -54,7 +54,7 @@ function formatSize(bytes) {
         Upload your dataset and we'll automatically generate a data sample and a data dictionary — ready to integrate into your data space.
       </p>
       <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-4 py-1.5 text-sm text-teal-300">
-        <span class="h-1.5 w-1.5 rounded-full bg-teal-400 shrink-0"></span>
+        <ShieldCheck class="h-4 w-4 shrink-0" />
         Your data never leaves your hands — we do not store or retain any uploaded file.
       </p>
     </div>
