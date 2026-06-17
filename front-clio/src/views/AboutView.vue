@@ -1,24 +1,25 @@
 <template>
   <div class="about">
     <main class="min-h-screen bg-slate-50">
-      <section class="">
-        <div class="bg-white border-b border-slate-200">
-          <div class="max-w-7xl mx-auto px-4 py-16">
-            <div class="text-center">
-              <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-slate-100 mb-6"><svg
-                  xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                  class="lucide lucide-globe w-4 h-4 text-slate-600">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path>
-                  <path d="M2 12h20"></path>
-                </svg><span class="text-sm text-slate-600">Federated Data Network</span></div>
-              <h1 class="text-4xl md:text-5xl font-bold text-slate-900 mb-4">Data space directory</h1>
-              <p class="text-lg text-slate-600 max-w-2xl mx-auto">Explore our federation of data space catalogues and access thounsands of datasets across various domains.</p>
-            </div>
-          </div>
+      <!-- HERO -->
+      <div class="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-4 py-16">
+        <div class="absolute inset-0 pointer-events-none opacity-30">
+          <div class="absolute top-1/4 left-1/4 h-96 w-96 rounded-full bg-blue-500 blur-[128px] animate-pulse"></div>
+          <div class="absolute right-1/4 bottom-1/4 h-96 w-96 rounded-full bg-indigo-500 blur-[128px] animate-pulse delay-1000"></div>
         </div>
-      </section>
+        <div class="relative z-10 mx-auto max-w-4xl text-center">
+          <h1 class="text-3xl font-bold tracking-tight text-white md:text-5xl">
+            Data Space Directory
+          </h1>
+          <p class="mt-4 text-lg text-slate-400 max-w-2xl mx-auto">
+            Explore our federation of data space catalogues and access thousands of datasets across various domains.
+          </p>
+          <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-green-500/30 bg-green-500/10 px-4 py-1.5 text-sm text-green-300">
+            <span class="h-1.5 w-1.5 rounded-full bg-green-400 shrink-0"></span>
+            Federated Data Network
+          </p>
+        </div>
+      </div>
 
       <section class="max-w-7xl mx-auto px-4 py-8">
         <div class="flex items-center justify-between mb-6"><p class="text-slate-600">Showing <span class="font-semibold text-slate-900">3</span> data spaces</p>
