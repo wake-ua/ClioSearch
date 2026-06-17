@@ -40,6 +40,7 @@ function formatSize(bytes) {
 </script>
 
 <template>
+  <main class="min-h-screen bg-slate-50">
   <!-- HERO -->
   <div class="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-4 py-16">
     <div class="absolute inset-0 pointer-events-none opacity-30">
@@ -53,7 +54,7 @@ function formatSize(bytes) {
       <p class="mt-4 text-lg text-slate-400 max-w-2xl mx-auto">
         Upload your dataset and we'll automatically generate a data sample and a data dictionary — ready to integrate into your data space.
       </p>
-      <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-slate-500/30 bg-slate-500/10 px-4 py-1.5 text-sm text-slate-300">
+      <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-green-500/30 bg-green-500/10 px-4 py-1.5 text-sm text-green-300">
         <ShieldCheck class="h-4 w-4 shrink-0" />
         Your data never leaves your hands — we do not store or retain any uploaded file.
       </p>
@@ -168,4 +169,5 @@ function formatSize(bytes) {
     </div>
 
   </section>
+  </main>
 </template>
