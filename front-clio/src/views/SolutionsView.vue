@@ -2,8 +2,8 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { Search, SlidersHorizontal, X, ChevronLeft, ChevronRight, ChevronDown, Bot } from 'lucide-vue-next'
 import SolutionCard from '@/components/SolutionCard.vue'
-import { useSolucionesSearchRequest } from '@/composables/useSearchRequest'
-import { useSearchResults } from '@/composables/useSearchResults'
+import { useSolutionsRequest } from '@/composables/useSolutionsRequest'
+import { useSolutionsResults } from '@/composables/useSolutionsResults'
 
 const PAGE_SIZE = 20
 
@@ -30,35 +30,23 @@ const selectedSector    = ref('all')
 const availableCategorias = ref([])
 const availableSectores   = ref([])
 
-// ── useSearchResults (reutiliza la lógica de dedup, sort, intent groups) ─────
-// Adaptamos los campos: para soluciones "title" viene en "nombre",
-// así que antes de pasar a useSearchResults normalizamos el campo.
-// useSearchResults espera `item.title`, que en soluciones es `item.nombre`.
-// Lo mapeamos en prepareForResults computed.
-const resultsForComposable = computed(() =>
-  results.value.map((s) => ({
-    ...s,
-    // useSearchResults usa .title y .description internamente
-    title: s.nombre || s.title || '',
-    description: s.descripcion || s.description || '',
-  }))
-)
-
+// ── useSolutionsResults ──────────────────────────────────────────────────────
 const {
   normalizeWhitespace,
-  filteredResults,
+  preparedResults,
   filteredIntentGroups,
   resultCount,
   hasAnyResults,
+  assistantResponseText,
+  showAssistantResponse,
   getIntentGroupKey,
-} = useSearchResults({
-  results: resultsForComposable,
+} = useSolutionsResults({
+  results,
   totalCount,
   intentGroups,
   query,
-  selectedSource: ref('all'),
-  selectedFormats: ref([]),
-  sortBy: ref('relevance'),
+  selectedCategoria,
+  selectedSector,
   queryClassification,
   loading,
   error,
@@ -67,7 +55,7 @@ const {
 })
 
 // ── Composable de petición ───────────────────────────────────────────────────
-const { runSolucionesSearch, runSolucionesFilter } = useSolucionesSearchRequest({
+const { runSearch, runFilter } = useSolutionsRequest({
   query,
   loading,
   error,
@@ -112,9 +100,9 @@ const goToPage = async (page) => {
   if (page < 1 || page > totalPages.value || page === currentPage.value) return
   currentPage.value = page
   if (query.value.trim()) {
-    await runSolucionesSearch(page)
+    await runSearch(page)
   } else {
-    await runSolucionesFilter(page)
+    await runFilter(page)
   }
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
@@ -125,9 +113,9 @@ const onSearch = async () => {
   hasSearched.value = true
   currentPage.value = 1
   if (query.value.trim()) {
-    await runSolucionesSearch(1)
+    await runSearch(1)
   } else {
-    await runSolucionesFilter(1)
+    await runFilter(1)
   }
 }
 
@@ -137,16 +125,16 @@ const clearFilters = () => {
   query.value = ''
   inputQuery.value = ''
   currentPage.value = 1
-  runSolucionesFilter(1)
+  runFilter(1)
 }
 
 // Relanzar cuando cambian los filtros
 watch([selectedCategoria, selectedSector], () => {
   currentPage.value = 1
   if (query.value.trim()) {
-    runSolucionesSearch(1)
+    runSearch(1)
   } else {
-    runSolucionesFilter(1)
+    runFilter(1)
   }
 })
 
@@ -163,7 +151,7 @@ const applyIntentSuggestion = async (suggestedQuery) => {
   query.value = next
   hasSearched.value = true
   currentPage.value = 1
-  await runSolucionesSearch(1)
+  await runSearch(1)
 }
 
 // ── Filtros activos ───────────────────────────────────────────────────────────
@@ -176,7 +164,7 @@ const activeFiltersCount = computed(() => {
 
 // ── Carga inicial: traer todas las soluciones para poblar filtros ─────────────
 onMounted(async () => {
-  await runSolucionesFilter(1)
+  await runFilter(1)
 })
 </script>
 
@@ -213,7 +201,7 @@ onMounted(async () => {
                 v-if="inputQuery"
                 type="button"
                 class="p-1.5 text-slate-400 hover:text-slate-600"
-                @click="inputQuery = ''; query = ''; currentPage = 1; runSolucionesFilter(1)"
+                @click="inputQuery = ''; query = ''; currentPage = 1; runFilter(1)"
               >
                 <X class="h-4 w-4" />
               </button>
@@ -316,9 +304,9 @@ onMounted(async () => {
       <!-- RESULTADOS -->
       <div class="flex-1 min-w-0 space-y-2">
 
-        <!-- Assistant intro (cuando hay query y la API devuelve intro) -->
+        <!-- Assistant response -->
         <div
-          v-if="hasSearched && assistantIntro"
+          v-if="showAssistantResponse"
           class="mb-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm"
         >
           <div class="flex items-center gap-3">
@@ -327,7 +315,7 @@ onMounted(async () => {
             </span>
             <h3 class="text-xl font-semibold text-slate-900">Assistant Response</h3>
           </div>
-          <p class="mt-4 text-base leading-7 text-slate-700" v-html="assistantIntro"></p>
+          <p class="mt-4 text-base leading-7 text-slate-700">{{ assistantResponseText }}</p>
         </div>
 
         <!-- Contador -->
@@ -400,9 +388,9 @@ onMounted(async () => {
         </template>
 
         <!-- Keyword results -->
-        <template v-else-if="!loading && filteredResults.length > 0">
+        <template v-else-if="!loading && preparedResults.length > 0">
           <SolutionCard
-            v-for="solucion in filteredResults"
+            v-for="solucion in preparedResults"
             :key="solucion.id"
             :solucion="solucion"
           />
