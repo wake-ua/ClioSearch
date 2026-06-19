@@ -65,7 +65,7 @@ async def generate(file: UploadFile = File(...)):
                 input_path=input_path,
                 output_path=sample_path,
                 max_rows=20,
-                method="cluster",
+                method="random",
             )
         except Exception as exc:
             logger.exception("Sample generation failed")
