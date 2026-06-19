@@ -7,7 +7,7 @@ const dragOver = ref(false)
 const file = ref(null)
 const fileError = ref('')
 
-const { loading, error, sampleFile, dictFile, generate, downloadFile } = useDatasetTools()
+const { loading, error, sampleFile, dictFile, generate, downloadFile, reset } = useDatasetTools()
 
 function onDrop(e) {
   dragOver.value = false
@@ -38,6 +38,7 @@ function handleFile(f) {
 function removeFile() {
   file.value = null
   fileError.value = ''
+  reset()
 }
 
 function formatSize(bytes) {
@@ -95,7 +96,7 @@ async function handleGenerate() {
         </div>
         <div>
           <p class="text-sm font-semibold text-slate-900">2. We process it</p>
-          <p class="mt-1 text-sm text-slate-500">Our algorithm generates a synthetic sample and a structured data dictionary.</p>
+          <p class="mt-1 text-sm text-slate-500">Our algorithm generates a data sample and a structured data dictionary.</p>
         </div>
       </div>
 

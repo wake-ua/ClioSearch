@@ -5,8 +5,8 @@ const MAX_FILE_SIZE = 1 * 1024 * 1024 // 1 MB
 export function useDatasetTools() {
   const loading = ref(false)
   const error = ref('')
-  const sampleFile = ref(null)   // { filename, blob }
-  const dictFile = ref(null)     // { filename, blob }
+  const sampleFile = ref(null)
+  const dictFile = ref(null)
 
   const generate = async (file) => {
     loading.value = true
@@ -57,6 +57,12 @@ export function useDatasetTools() {
     }
   }
 
+  const reset = () => {
+    error.value = ''
+    sampleFile.value = null
+    dictFile.value = null
+  }
+
   const downloadFile = ({ filename, blob }) => {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -73,6 +79,7 @@ export function useDatasetTools() {
     dictFile,
     generate,
     downloadFile,
+    reset,
   }
 }
 
