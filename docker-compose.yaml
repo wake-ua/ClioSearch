@@ -91,6 +91,25 @@ services:
       - ./search-api/src:/app/src
       - hf-cache:/root/.cache/huggingface
 
+  metadata-generator:
+    container_name: metadata-generator
+    build:
+      context: ./metadata-generator
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    networks:
+      - heleade-search-network
+
 volumes:
   qdrant-storage:
   npm_data:

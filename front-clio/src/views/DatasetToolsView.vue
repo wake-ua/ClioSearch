@@ -1,10 +1,13 @@
 <script setup>
 import { ref } from 'vue'
-import { UploadCloud, FileText, FlaskConical, Download, CheckCircle, X, ShieldCheck } from 'lucide-vue-next'
+import { UploadCloud, FileText, FlaskConical, Download, CheckCircle, X, ShieldCheck, Loader2 } from 'lucide-vue-next'
+import { useDatasetTools } from '../composables/useDatasetTools'
 
 const dragOver = ref(false)
 const file = ref(null)
 const fileError = ref('')
+
+const { loading, error, sampleFile, dictFile, generate, downloadFile } = useDatasetTools()
 
 function onDrop(e) {
   dragOver.value = false
@@ -24,6 +27,11 @@ function handleFile(f) {
     file.value = null
     return
   }
+  if (f.size > 1 * 1024 * 1024) {
+    fileError.value = 'The file exceeds the 1 MB limit.'
+    file.value = null
+    return
+  }
   file.value = f
 }
 
@@ -36,6 +44,11 @@ function formatSize(bytes) {
   if (bytes < 1024) return bytes + ' B'
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+}
+
+async function handleGenerate() {
+  if (!file.value) return
+  await generate(file.value)
 }
 </script>
 
@@ -101,7 +114,7 @@ function formatSize(bytes) {
     <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
       <div>
         <h2 class="text-base font-semibold text-slate-900">Upload your dataset</h2>
-        <p class="mt-1 text-sm text-slate-500">Accepted format: <span class="font-medium text-slate-700">.csv</span></p>
+        <p class="mt-1 text-sm text-slate-500">Accepted format: <span class="font-medium text-slate-700">.csv</span> · Max size: <span class="font-medium text-slate-700">1 MB</span></p>
       </div>
 
       <!-- Dropzone -->
@@ -120,7 +133,7 @@ function formatSize(bytes) {
         </div>
         <div class="text-center">
           <p class="text-sm font-medium text-slate-700">Drag & drop your file here or <span class="text-teal-600 underline underline-offset-2">browse</span></p>
-          <p class="mt-1 text-xs text-slate-400">CSV files only</p>
+          <p class="mt-1 text-xs text-slate-400">CSV files only · Max 1 MB</p>
         </div>
       </div>
 
@@ -146,26 +159,52 @@ function formatSize(bytes) {
         </button>
       </div>
 
-      <!-- Error -->
+      <!-- Error de archivo o de API -->
       <p v-if="fileError" class="text-sm text-red-600">{{ fileError }}</p>
+      <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
 
       <!-- Submit -->
       <button
         type="button"
         class="flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
-        :class="file
+        :class="file && !loading
           ? 'bg-slate-900 text-white hover:bg-slate-700 active:scale-[0.98]'
           : 'bg-slate-100 text-slate-400 cursor-not-allowed'"
-        :disabled="!file"
+        :disabled="!file || loading"
+        @click="handleGenerate"
       >
-        <CheckCircle class="h-4 w-4" />
-        Generate sample &amp; dictionary
+        <Loader2 v-if="loading" class="h-4 w-4 animate-spin" />
+        <CheckCircle v-else class="h-4 w-4" />
+        {{ loading ? 'Processing...' : 'Generate sample & dictionary' }}
       </button>
     </div>
 
-    <!-- COMING SOON note -->
-    <div class="rounded-2xl border border-blue-100 bg-blue-50 px-5 py-4 text-sm text-blue-700">
-      <span class="font-semibold">Note:</span> The processing engine is currently being integrated. Once available, you'll be able to download the generated files directly from this page.
+    <!-- RESULTADOS -->
+    <div
+      v-if="sampleFile || dictFile"
+      class="rounded-2xl border border-green-200 bg-green-50 p-6 shadow-sm space-y-4"
+    >
+      <h2 class="text-base font-semibold text-slate-900">Your files are ready</h2>
+      <div class="flex flex-col gap-3 sm:flex-row">
+        <button
+          v-if="sampleFile"
+          type="button"
+          class="flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-700 active:scale-[0.98] transition-all duration-150"
+          @click="downloadFile(sampleFile)"
+        >
+          <Download class="h-4 w-4" />
+          Download sample
+        </button>
+        <button
+          v-if="dictFile"
+          type="button"
+          class="flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-700 active:scale-[0.98] transition-all duration-150"
+          @click="downloadFile(dictFile)"
+        >
+          <Download class="h-4 w-4" />
+          Download dictionary
+        </button>
+      </div>
     </div>
 
   </section>
