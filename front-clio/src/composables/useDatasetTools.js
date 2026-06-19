@@ -35,7 +35,8 @@ export function useDatasetTools() {
         } else if (response.status === 400) {
           error.value = 'Only CSV files are accepted.'
         } else {
-          error.value = 'Something went wrong while processing your file. Please try again.'
+          const data = await response.json().catch(() => ({}))
+          error.value = data.detail || `Server error (${response.status})`
         }
         return
       }
