@@ -1,3 +1,5 @@
+import base64
+import logging
 import os
 import tempfile
 from datetime import datetime
@@ -6,10 +8,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 
 from services.csv_sampler import create_reduced_csv
 from services.metadata_generator import generate_metadata
+
+logging.basicConfig(level=logging.DEBUG)
+logger = logging.getLogger(__name__)
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
@@ -60,9 +65,10 @@ async def generate(file: UploadFile = File(...)):
                 input_path=input_path,
                 output_path=sample_path,
                 max_rows=20,
-                method="random",
+                method="cluster",
             )
         except Exception as exc:
+            logger.exception("Sample generation failed")
             raise HTTPException(status_code=500, detail=f"Sample generation failed: {exc}")
 
         # 2. Generar metadatos (diccionario de datos)
@@ -75,6 +81,7 @@ async def generate(file: UploadFile = File(...)):
                 api_key=api_key,
             )
         except Exception as exc:
+            logger.exception("Metadata generation failed")
             raise HTTPException(status_code=500, detail=f"Metadata generation failed: {exc}")
 
         # generate_metadata guarda el archivo con el mismo nombre que el sample
@@ -84,8 +91,6 @@ async def generate(file: UploadFile = File(...)):
         sample_bytes = sample_path.read_bytes()
         metadata_bytes = metadata_path.read_bytes()
 
-    # Devolver ambos CSVs como JSON con contenido base64 para que el front los descargue
-    import base64
     return JSONResponse({
         "sample": {
             "filename": sample_filename,
