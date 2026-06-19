@@ -2,11 +2,12 @@ import base64
 import logging
 import os
 import tempfile
+import traceback
 from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -28,6 +29,13 @@ app.add_middleware(
     allow_methods=["POST"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    tb = traceback.format_exc()
+    logger.error(f"Unhandled exception:\n{tb}")
+    return JSONResponse(status_code=500, content={"detail": tb})
 
 
 @app.post("/generate")
@@ -69,7 +77,7 @@ async def generate(file: UploadFile = File(...)):
             )
         except Exception as exc:
             logger.exception("Sample generation failed")
-            raise HTTPException(status_code=500, detail=f"Sample generation failed: {exc}")
+            raise HTTPException(status_code=500, detail=f"Sample generation failed: {traceback.format_exc()}")
 
         # 2. Generar metadatos (diccionario de datos)
         metadata_dir = tmpdir / "metadata"
@@ -82,7 +90,7 @@ async def generate(file: UploadFile = File(...)):
             )
         except Exception as exc:
             logger.exception("Metadata generation failed")
-            raise HTTPException(status_code=500, detail=f"Metadata generation failed: {exc}")
+            raise HTTPException(status_code=500, detail=f"Metadata generation failed: {traceback.format_exc()}")
 
         # generate_metadata guarda el archivo con el mismo nombre que el sample
         metadata_path = metadata_dir / sample_filename
