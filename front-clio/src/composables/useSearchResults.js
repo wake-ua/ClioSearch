@@ -47,10 +47,19 @@ export function useSearchResults({
     return desc;
   };
 
+  // El backend debería devolver siempre un array, pero algunos datasets
+  // llegan con `keywords` como string suelto (u otros formatos). Esto
+  // normaliza cualquier valor a un array para que no rompa .join()/iteración.
+  const toKeywordsArray = (value) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") return value.trim() ? [value] : [];
+    return [];
+  };
+
   const uniqueKeywords = (keywords) => {
     const out = [];
     const seen = new Set();
-    for (const keyword of keywords || []) {
+    for (const keyword of toKeywordsArray(keywords)) {
       const cleaned = normalizeWhitespace(keyword);
       if (!cleaned) continue;
       const key = cleaned.toLowerCase();
@@ -74,7 +83,7 @@ export function useSearchResults({
     const qTokens = normalizeWhitespace(query.value).toLowerCase().split(/\s+/).filter(Boolean);
     const titleText = (title || "").toLowerCase();
     const descText = normalizeDescription(item?.description, title).toLowerCase();
-    const kwText = (item?.keywords || []).join(" ").toLowerCase();
+    const kwText = toKeywordsArray(item?.keywords).join(" ").toLowerCase();
     const matchedOn = [];
     if (qTokens.some((t) => titleText.includes(t))) matchedOn.push("title");
     if (qTokens.some((t) => descText.includes(t))) matchedOn.push("description");
