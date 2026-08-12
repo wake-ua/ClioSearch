@@ -28,6 +28,9 @@ const expandedIntentGroup = ref("");
 const showMobileFilters = ref(false);
 const responseTimeMs = ref(null);
 const currentPage = ref(1);
+// Query "confirmada": solo se actualiza cuando se ejecuta una búsqueda real,
+// para que el texto de "X results for ..." no cambie mientras escribimos.
+const lastSearchedQuery = ref("");
 
 const assistantIntro = ref("");
 const assistantAdditional = ref("");
@@ -80,6 +83,7 @@ const { runSearch } = useSearchRequest({
   resultsSection,
   getIntentGroupKey,
   normalizeWhitespace,
+  lastSearchedQuery,
 });
 
 const safeAssistantAdditional = useSafeHtml(assistantAdditional);
@@ -215,7 +219,7 @@ onMounted(async () => {
   />
 
   <section ref="resultsSection" class="max-w-7xl mx-auto px-4 py-8">
-    <div class="mb-4 flex items-center justify-between gap-3 lg:hidden">
+    <div v-if="hasSearched" class="mb-4 flex items-center justify-between gap-3 lg:hidden">
       <button
         type="button"
         class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50"
@@ -237,7 +241,7 @@ onMounted(async () => {
       </button>
     </div>
 
-    <div class="flex gap-8">
+    <div v-if="hasSearched" class="flex gap-8">
       <div class="hidden lg:block w-72 shrink-0">
         <div class="sticky top-8">
           <SearchFiltersPanel
@@ -257,6 +261,7 @@ onMounted(async () => {
 
       <div class="flex-1 min-w-0 space-y-2">
         <!-- Assistant response -->
+        <!--
         <div
           v-if="showAssistantResponse"
           class="mb-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm md:px-6"
@@ -285,15 +290,16 @@ onMounted(async () => {
             v-html="safeAssistantAdditional"
           ></div>
         </div>
+        -->
 
         <!-- Result count bar -->
         <div
-          v-if="hasSearched && !loading && !error && query"
+          v-if="hasSearched && !loading && !error && lastSearchedQuery"
           class="mb-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"
         >
           <p class="text-sm text-slate-700">
             <span class="font-semibold text-slate-900">{{ totalCount }}</span> results for
-            <span class="font-semibold text-blue-700">"{{ query }}"</span>
+            <span class="font-semibold text-blue-700">"{{ lastSearchedQuery }}"</span>
             <span v-if="responseTimeMs" class="text-slate-500"> in {{ responseTimeMs }} ms</span>
             <span v-if="totalPages > 1" class="text-slate-500"> · page {{ currentPage }} of {{ totalPages }}</span>
           </p>

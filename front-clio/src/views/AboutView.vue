@@ -12,11 +12,11 @@
             Data Space Directory
           </h1>
           <p class="mt-4 text-lg text-slate-400 max-w-2xl mx-auto">
-            Explore our federation of data space catalogues and access thousands of datasets across various domains.
+            Explore data spaces indexed by Clio and access thousands of datasets across various domains.
           </p>
           <p class="mt-4 inline-flex items-center gap-2 rounded-full border border-green-500/30 bg-green-500/10 px-4 py-1.5 text-sm text-green-300">
             <Globe class="h-4 w-4 shrink-0" />
-            Federated Data Network
+            Data Space Network
           </p>
         </div>
       </div>

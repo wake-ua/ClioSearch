@@ -19,6 +19,7 @@ export function useSearchRequest({
   resultsSection,
   getIntentGroupKey,
   normalizeWhitespace,
+  lastSearchedQuery,
 }) {
   // Parsea el formato plano de facetas Solr [k, v, k, v, ...] → array de strings
   const parseFacetKeys = (flat) => {
@@ -33,6 +34,7 @@ export function useSearchRequest({
     const normalizedQuery = normalizeWhitespace(query.value);
     if (!normalizedQuery) return;
     query.value = normalizedQuery;
+    if (lastSearchedQuery) lastSearchedQuery.value = normalizedQuery;
 
     const t0 = performance.now();
     loading.value = true;
