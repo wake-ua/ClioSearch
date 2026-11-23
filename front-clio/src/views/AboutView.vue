@@ -18,7 +18,7 @@
       </div>
 
       <section class="max-w-7xl mx-auto px-4 py-8">
-        <div class="flex items-center justify-between mb-6"><p class="text-slate-600">Showing <span class="font-semibold text-slate-900">3</span> data spaces</p>
+        <div class="flex items-center justify-between mb-6"><p class="text-slate-600">Showing <span class="font-semibold text-slate-900">{{ DSList.length }}</span> data spaces</p>
         </div>
 
         <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -71,8 +71,18 @@ const DSList = [
   url: 'https://forestds.ctfc.cat/landing',
   tech: 'Gaia-X',
   n_datasets: '30+',
-  img_path: 'https://ctfc-imagenes.s3.eu-west-1.amazonaws.com/logos/logoForestDS.png',
+  img_path: 'https://forestds.ctfc.cat/landing/assets/0734bc572bee9c74ce5d0f27d76618ebece4d9ed-CDkJ7zvA.png',
   categories: ['Environment', 'Biodiversity']
-}
+},
+  {
+    name: 'bitDS',
+    founder: 'Balearic Islands Tourism Data Space',
+    description: 'Tourism data space for the Balearic Islands, bringing together open and shared data on tourism, mobility, airports, ports, weather and the economy from public and private providers.',
+    url: 'https://www.bitds.eu/',
+    tech: 'Eclipse EDC',
+    n_datasets: '750+',
+    img_path: 'https://www.bitds.eu/LOGO-BITDS-BAL_COLOR.png',
+    categories: ['Tourism', 'Mobility', 'Open Data']
+  }
 ]
 </script>

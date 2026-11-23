@@ -1,6 +1,6 @@
 """
 DAG de indexación completa de datasets de CLIO en Qdrant.
-Indexa 7 espacios de datos de forma secuencial:
+Indexa 8 espacios de datos de forma secuencial:
   1. Heleade      (Federated Catalog)
   2. datos.gob.es (Linked Data API)
   3. VegDS        (API pública)
@@ -8,6 +8,7 @@ Indexa 7 espacios de datos de forma secuencial:
   5. NEREIDAS     (EDC Catalog API — Espacio de Datos Marinos, UM)
   6. ForestDS     (ArcGIS Hub DCAT-AP 3.0 — CTFC)
   7. EPData       (DCAT-AP/JSON-LD — Europa Press, acceso con Bearer token)
+  8. bitDS        (EDC QuerySpec — Balearic Islands Tourism Data Space)
 
 Si uno falla, se loguea el error y se continúa con el resto.
 Al final se muestra un resumen total y por espacio de datos.
@@ -18,6 +19,7 @@ import time
 import traceback
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
+from urllib.parse import quote
 from uuid import uuid5, NAMESPACE_DNS
 
 import numpy as np
@@ -83,6 +85,10 @@ FORESTDS_PORTAL_BASE = "https://forestds-ctfc.hub.arcgis.com"
 EPDATA_API_BASE      = "https://api.epdata.es"
 EPDATA_PORTAL_BASE   = "https://www.epdata.es"
 EPDATA_USER_AGENT    = "CLIO-Indexer/1.0 (iuii.ua.es)"
+
+BITDS_CATALOG_URL    = "https://www.bitds.eu/api/catalog/query-dcat/datasets"
+BITDS_PORTAL_BASE    = "https://www.bitds.eu/"
+BITDS_PAGE_SIZE      = 100
 
 
 # ================================================================
@@ -1231,6 +1237,163 @@ def indexar_epdata(
 
 
 # ================================================================
+# ── INDEXADOR 8: bitDS (EDC QuerySpec — Balearic Islands Tourism DS)
+# ================================================================
+def fetch_bitds_catalog() -> List[Dict]:
+    """
+    Consulta el catálogo EDC de bitDS con POST + QuerySpec, paginando por
+    offset/limit. Sin 'limit' el servidor devuelve solo 50 elementos.
+    Detiene cuando la página llega vacía o incompleta.
+    """
+    print("[bitDS] Solicitando catálogo...")
+    all_items: List[Dict] = []
+    seen_ids = set()
+    offset = 0
+
+    while True:
+        r = requests.post(
+            BITDS_CATALOG_URL,
+            headers={"Content-Type": "application/json"},
+            json={
+                "@context": {"@vocab": "https://w3id.org/edc/v0.0.1/ns/"},
+                "@type": "QuerySpec",
+                "offset": offset,
+                "limit": BITDS_PAGE_SIZE,
+            },
+            verify=REQ_VERIFY,
+            timeout=60,
+        )
+        r.raise_for_status()
+
+        page_items = r.json()
+        if not isinstance(page_items, list) or not page_items:
+            break
+
+        # Protección ante un servidor que ignore 'offset' y repita la misma página
+        new_items = [it for it in page_items if it.get("@id") not in seen_ids]
+        if not new_items:
+            break
+        seen_ids.update(it.get("@id") for it in new_items)
+        all_items.extend(new_items)
+        print(f"[bitDS] Página offset={offset}: {len(page_items)} datasets")
+
+        if len(page_items) < BITDS_PAGE_SIZE:
+            break
+
+        offset += BITDS_PAGE_SIZE
+
+    print(f"[bitDS] TOTAL datasets obtenidos: {len(all_items)}")
+    return all_items
+
+
+def bitds_participant_did(item: Dict) -> str:
+    raw = item.get("dspace:participantId")
+    did = raw.get("@id") if isinstance(raw, dict) else raw
+    return str(did) if did else ""
+
+
+def bitds_participant(did: str) -> str:
+    """
+    'did:web:bitds.eu:participant:aena-datos-abiertos:public:did' -> 'aena-datos-abiertos'
+    """
+    if not did:
+        return "bitds"
+    m = re.search(r":participant:([^:]+)", did)
+    return m.group(1) if m else did
+
+
+def bitds_dataset_url(asset_id: str, did: str) -> str:
+    """
+    Página de detalle del portal: /catalog/<asset_id>?provider=<DID completo>.
+    El portal necesita el DID completo (con el nombre corto devuelve 404).
+    """
+    if not asset_id or not did:
+        return BITDS_PORTAL_BASE
+    return (
+        f"{BITDS_PORTAL_BASE}catalog/{quote(asset_id, safe='')}"
+        f"?provider={quote(did, safe='')}"
+    )
+
+
+def bitds_content_type(item: Dict) -> Any:
+    for dist in item.get("dcat:distribution") or []:
+        if isinstance(dist, dict) and dist.get("contenttype"):
+            return dist["contenttype"]
+    return None
+
+
+def indexar_bitds(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int]:
+    DATA_SPACE = "bitDS"
+
+    items = fetch_bitds_catalog()
+    total_recibidos = len(items)
+    print(f"[bitDS] Assets recibidos: {total_recibidos}")
+
+    ids, titulos, descripciones = [], [], []
+    extras_titles, extras_desc  = {}, {}
+
+    for item in items:
+        if not is_dataset(item):
+            continue
+
+        asset_id    = item.get("@id") or item.get("id")
+        did         = bitds_participant_did(item)
+        participant = bitds_participant(did)
+        uid         = f"{asset_id}::{participant}"
+
+        # Título/descripción pueden ser string o dict multilingüe {es, en, ca}
+        title_raw = extraer_texto_multilingue(item.get("dct:title"))
+        desc_raw  = extraer_texto_multilingue(item.get("dct:description"))
+
+        title = clip_for_model(normalizar_texto(title_raw))
+        desc  = clip_for_model(normalizar_texto(desc_raw))
+
+        if not title and not desc:
+            continue
+
+        ids.append(uid)
+        titulos.append(title)
+        descripciones.append(desc)
+
+        keywords = item.get("dcat:keyword") or []
+        if not isinstance(keywords, list):
+            keywords = [keywords]
+
+        extras_titles[uid] = {
+            "dataset_uid":         uid,
+            "asset_id":            asset_id,
+            "participant":         participant,
+            "identifier":          uid,
+            "data_space":          DATA_SPACE,
+            "title_raw":           title_raw,
+            "description_raw":     desc_raw,
+            "keywords":            keywords,
+            "content_type":        bitds_content_type(item),
+            "in_series":           item.get("dcat:inSeries") or None,
+            "issued":              item.get("dct:issued"),
+            "modified":            item.get("dct:modified"),
+            "accrual_periodicity": item.get("dct:accrualPeriodicity"),
+            "temporal_resolution": item.get("dcat:temporalResolution") or None,
+            "temporal":            item.get("dct:temporal") or {},
+            "spatial":             item.get("dct:spatial"),
+            "access_rights":       item.get("dct:accessRights"),
+            "license":             item.get("dct:license"),
+            "sample_asset_id":     None,
+            "resource_paths":      bitds_dataset_url(asset_id, did),
+        }
+        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
+
+    print(f"[bitDS] Datasets válidos: {len(ids)}")
+    indexar_en_qdrant(
+        model, ids, titulos, descripciones,
+        extras_titles, extras_desc,
+        qdrant_url, qdrant_api_key,
+    )
+
+    return total_recibidos, len(ids)
+
+
+# ================================================================
 # TASK PRINCIPAL
 # ================================================================
 def ejecutar_indexacion_clio(**context):
@@ -1336,6 +1499,10 @@ def ejecutar_indexacion_clio(**context):
                 model, clio_qdrant_url, clio_qdrant_api_key,
                 epdata_email, epdata_password, epdata_refresh_token,
             ),
+        ),
+        (
+            "bitDS",
+            lambda: indexar_bitds(model, clio_qdrant_url, clio_qdrant_api_key),
         ),
     ]
 

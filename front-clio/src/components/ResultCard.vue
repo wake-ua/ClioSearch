@@ -89,6 +89,11 @@ const catalogsUrls = {
   Heleade: "https://dataspace.heleade.iuii.ua.es/",
   VegDS: "https://vegds.celtiberian.es/",
   AgrospAI: "https://portal.agrospai.udl.cat/",
+  datos_gob: "https://datos.gob.es/es/catalogo",
+  NEREIDAS: "https://nereidas.um.es/catalogo",
+  ForestDS: "https://forestds-ctfc.hub.arcgis.com",
+  EPData: "https://www.epdata.es",
+  bitDS: "https://www.bitds.eu/",
 };
 
 const props = defineProps({
