@@ -83,6 +83,16 @@ const DSList = [
     n_datasets: '750+',
     img_path: 'https://www.bitds.eu/LOGO-BITDS-BAL_COLOR.png',
     categories: ['Tourism', 'Mobility', 'Open Data']
+  },
+  {
+    name: 'NEREIDAS',
+    founder: 'University of Murcia',
+    description: 'NEREIDAS shows how data spaces drive marine research and innovation in real-world scenarios, fostering public-private collaboration. It tests, validates and demonstrates how data ecosystems work in real conditions, using the infrastructures, standards and technologies shared by European data spaces.',
+    url: 'https://nereidas.um.es/',
+    tech: 'Eclipse EDC',
+    n_datasets: '90+',
+    img_path: 'https://nereidas.um.es/assets/apple-touch-icon-Cjf4EtKq.png',
+    categories: ['Marine', 'Environment', 'Research']
   }
 ]
 </script>
