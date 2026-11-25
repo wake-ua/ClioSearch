@@ -94,6 +94,11 @@ const catalogsUrls = {
   ForestDS: "https://forestds-ctfc.hub.arcgis.com",
   EPData: "https://www.epdata.es",
   bitDS: "https://www.bitds.eu/",
+  RAISE: "https://portal.raise-science.eu/dataset-marketplace",
+  EOSC4Cancer: "https://molgeniscatalogue.org/EOSC4Cancer",
+  LDS: "https://language-data-space.eu/catalogue/",
+  CEADS: "https://ceads.eu/explore/datasets",
+  Europeana: "https://www.europeana.eu/",
 };
 
 const props = defineProps({

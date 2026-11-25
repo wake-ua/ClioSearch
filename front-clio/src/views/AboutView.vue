@@ -93,6 +93,56 @@ const DSList = [
     n_datasets: '90+',
     img_path: 'https://nereidas.um.es/assets/apple-touch-icon-Cjf4EtKq.png',
     categories: ['Marine', 'Environment', 'Research']
+  },
+  {
+    name: 'RAISE',
+    founder: 'RAISE project (EU Horizon Europe)',
+    description: 'Research and Innovation Data Space with a public dataset marketplace where researchers share datasets, mainly in health, physical, social and life sciences. Browsing is open; downloading requires a free account, and some datasets also need the owner\'s approval.',
+    url: 'https://portal.raise-science.eu/dataset-marketplace',
+    tech: 'RAISE Portal',
+    n_datasets: '150+',
+    img_path: 'https://portal.raise-science.eu/favicon-32x32.png',
+    categories: ['Research', 'Health', 'Open Science']
+  },
+  {
+    name: 'EOSC4Cancer',
+    founder: 'EOSC4Cancer project (EU Horizon Europe)',
+    description: 'European Open Science Cloud for Cancer. Its MOLGENIS catalogue describes cancer-related biobanks, registries, cohorts and clinical trials across Europe. These are data resources rather than downloadable files: access to samples and data must be requested from each resource.',
+    url: 'https://molgeniscatalogue.org/EOSC4Cancer',
+    tech: 'MOLGENIS',
+    n_datasets: '160',
+    img_path: 'https://i0.wp.com/eosc4cancer.eu/wp-content/uploads/favicon-new.png?fit=192%2C192&ssl=1',
+    categories: ['Health', 'Cancer', 'Biobanks', 'Research']
+  },
+  {
+    name: 'LDS',
+    founder: 'European Commission — European Language Data Space',
+    description: 'The European marketplace for language data. Clio indexes its corpora (text and speech collections such as social media posts, news or transcribed recordings) and lexical resources (terminologies and glossaries) in many European languages, mainly used to train and evaluate language technologies and AI.',
+    url: 'https://language-data-space.eu/catalogue/',
+    tech: 'Eclipse EDC',
+    n_datasets: '100+',
+    img_path: 'https://language-data-space.eu/catalogue/logo192.png',
+    categories: ['Language', 'AI', 'Open Data']
+  },
+  {
+    name: 'CEADS',
+    founder: 'Common European Agricultural Data Space (EU project)',
+    description: 'The common European data space for agriculture. It makes agricultural datasets discoverable (crop production, livestock, land cover) without moving them to a central platform: data stays with its holder, and CEADS puts you in touch with the provider or data-sharing initiative.',
+    url: 'https://ceads.eu/explore/datasets',
+    tech: 'DCAT-AP',
+    n_datasets: '19',
+    img_path: '/ceads-logo.png', // local copy: ceads.eu blocks cross-site images (CORP same-site)
+    categories: ['Agriculture', 'Livestock', 'Land cover']
+  },
+  {
+    name: 'Europeana',
+    founder: 'Europeana Foundation (European Commission)',
+    description: 'The European platform for digital cultural heritage, part of the common European data space for cultural heritage. It brings together millions of digitised objects (paintings, photos, books, newspapers, recordings) from museums, libraries and archives. Clio indexes it by institution. Each result summarises what one museum, library or archive holds and opens its page on Europeana.',
+    url: 'https://www.europeana.eu/',
+    tech: 'Europeana API',
+    n_datasets: '2,000+',
+    img_path: '/europeana-icon.ico', // local copy: the site serves its icons under hashed paths
+    categories: ['Cultural Heritage', 'Museums', 'Libraries', 'Archives']
   }
 ]
 </script>

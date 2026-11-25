@@ -1,6 +1,6 @@
 """
 DAG de indexación completa de datasets de CLIO en Qdrant.
-Indexa 8 espacios de datos de forma secuencial:
+Indexa 13 espacios de datos de forma secuencial:
   1. Heleade      (Federated Catalog)
   2. datos.gob.es (Linked Data API)
   3. VegDS        (API pública)
@@ -9,11 +9,20 @@ Indexa 8 espacios de datos de forma secuencial:
   6. ForestDS     (ArcGIS Hub DCAT-AP 3.0 — CTFC)
   7. EPData       (DCAT-AP/JSON-LD — Europa Press, acceso con Bearer token)
   8. bitDS        (EDC QuerySpec — Balearic Islands Tourism Data Space)
+  9. RAISE        (Dataset Marketplace — API pública JSON, sin auth)
+ 10. EOSC4Cancer  (MOLGENIS Catalogue — GraphQL público: biobancos, registros, cohortes)
+ 11. LDS          (Language Data Space — EDC Federated Catalog: corpus y recursos léxicos)
+ 12. CEADS        (Common European Agricultural Data Space — catálogo DCAT-AP público)
+ 13. Europeana    (Search + Entity API — una entrada por institución titular; requiere API key)
 
 Si uno falla, se loguea el error y se continúa con el resto.
+Tras indexar cada espacio, se borran de Qdrant sus datasets que ya no están en
+el catálogo (ver LIMPIEZA DE DATASETS OBSOLETOS), salvo caídas bruscas del
+catálogo (freno de seguridad) o si el indexador ha fallado.
 Al final se muestra un resumen total y por espacio de datos.
 """
 
+import os
 import re
 import time
 import traceback
@@ -89,6 +98,30 @@ EPDATA_USER_AGENT    = "CLIO-Indexer/1.0 (iuii.ua.es)"
 BITDS_CATALOG_URL    = "https://www.bitds.eu/api/catalog/query-dcat/datasets"
 BITDS_PORTAL_BASE    = "https://www.bitds.eu/"
 BITDS_PAGE_SIZE      = 100
+
+RAISE_MARKETPLACE_URL = "https://api.portal.raise-science.eu/dataset/marketplace"
+RAISE_PORTAL_BASE     = "https://portal.raise-science.eu/dataset-marketplace"
+RAISE_PAGE_SIZE       = 100
+RAISE_MIN_DESC_CHARS  = 50
+
+EOSC4CANCER_GRAPHQL_URL = "https://molgeniscatalogue.org/catalogue/graphql"
+EOSC4CANCER_PORTAL_BASE = "https://molgeniscatalogue.org/EOSC4Cancer/collections"
+EOSC4CANCER_NETWORKS    = ["EOSC4Cancer", "EOSC4Cancer Use Cases"]
+
+LDS_SEARCH_URL   = "https://ldssetup.ilsp.gr/fc/search"
+LDS_PORTAL_BASE  = "https://language-data-space.eu/catalogue/view-offer"
+LDS_LR_TYPES     = {"corpus", "lexical/conceptual resource"}   # sin modelos ni herramientas
+LDS_MAX_PAGES    = 200                                         # 20 ofertas/página (fijo en el servidor)
+
+CEADS_CATALOG_URL = "https://ceads.eu/api/v1/catalog"
+CEADS_PORTAL_BASE = "https://ceads.eu/explore/datasets"
+
+# Europeana (una entrada por institución; clave en la Variable EUROPEANA_API_KEY
+# o, en local, en la variable de entorno del mismo nombre)
+EUROPEANA_SEARCH_URL   = "https://api.europeana.eu/record/v2/search.json"
+EUROPEANA_PORTAL_SEARCH = "https://www.europeana.eu/en/search"
+EUROPEANA_MIN_OBJECTS  = 10      # instituciones más pequeñas no se indexan
+EUROPEANA_MAX_FAIL_RATIO = 0.05  # si fallan más instituciones, se aborta (evita limpiezas parciales)
 
 
 # ================================================================
@@ -291,6 +324,112 @@ def indexar_en_qdrant(
         qdrant_upsert(COL_DESC, batch_ids, emb_desc, batch_desc, qdrant_url, qdrant_api_key, extras=extras_desc)
 
         print(f"  Batch {i // BATCH_SIZE + 1}/{(len(ids) + BATCH_SIZE - 1) // BATCH_SIZE} procesado")
+
+    # Solo se registra si TODO el upsert ha ido bien (si algo falla, salta la
+    # excepción antes y ese espacio no se limpia en esta ejecución).
+    for uid in ids:
+        data_space = (extras_titles.get(uid) or {}).get("data_space")
+        if data_space:
+            UIDS_INDEXADOS.setdefault(data_space, set()).add(uid)
+
+
+# ================================================================
+# LIMPIEZA DE DATASETS OBSOLETOS
+# ================================================================
+# Cada ejecución borra de Qdrant los puntos de un espacio de datos que ya no
+# aparecen en su catálogo (dataset retirado, o proveedor de un catálogo
+# federado que ya no publica la oferta). Así CLIO no enseña enlaces rotos.
+#
+# Freno de seguridad: si el catálogo devuelve menos del CLEANUP_MIN_RATIO de
+# lo que hay en Qdrant, se asume una caída temporal y NO se borra nada.
+# Para forzar la limpieza de un espacio concreto (cuando se sabe que la
+# bajada es real) se puede poner su nombre en la Variable de Airflow
+# CLIO_CLEANUP_FORCE (separados por comas, p.ej. "LDS,RAISE").
+CLEANUP_MIN_RATIO = 0.5
+CLEANUP_COLLECTIONS = (COL_TIT, COL_DESC)
+UIDS_INDEXADOS: Dict[str, set] = {}
+
+
+def qdrant_ids_por_data_space(collection: str, data_space: str, qdrant_url: str, qdrant_api_key: str) -> set:
+    """Todos los ids de punto de una colección con payload data_space == data_space."""
+    ids, offset = set(), None
+    while True:
+        body = {
+            "filter": {"must": [{"key": "data_space", "match": {"value": data_space}}]},
+            "limit": 1000,
+            "with_payload": False,
+            "with_vector": False,
+        }
+        if offset is not None:
+            body["offset"] = offset
+        r = requests.post(
+            f"{qdrant_url}/collections/{collection}/points/scroll",
+            headers={"Content-Type": "application/json", "api-key": qdrant_api_key},
+            json=body,
+            verify=REQ_VERIFY,
+            timeout=120,
+        )
+        if r.status_code != 200:
+            raise RuntimeError(f"[QDRANT][ERROR] scroll {collection}: {r.status_code} {r.text}")
+        result = r.json().get("result") or {}
+        ids.update(str(p["id"]) for p in result.get("points") or [])
+        offset = result.get("next_page_offset")
+        if offset is None:
+            return ids
+
+
+def qdrant_delete_ids(collection: str, ids: List[str], qdrant_url: str, qdrant_api_key: str):
+    for i in range(0, len(ids), 1000):
+        r = requests.post(
+            f"{qdrant_url}/collections/{collection}/points/delete?wait=true",
+            headers={"Content-Type": "application/json", "api-key": qdrant_api_key},
+            json={"points": ids[i:i + 1000]},
+            verify=REQ_VERIFY,
+            timeout=120,
+        )
+        if r.status_code not in (200, 202):
+            raise RuntimeError(f"[QDRANT][ERROR] delete {collection}: {r.status_code} {r.text}")
+
+
+def limpiar_obsoletos(
+    data_space: str,
+    uids_actuales: set,
+    qdrant_url: str,
+    qdrant_api_key: str,
+    forzar: bool = False,
+) -> Tuple[int, str]:
+    """
+    Borra los puntos de `data_space` que no están en `uids_actuales`.
+    Devuelve (nº de datasets eliminados, aviso). Si el aviso no está vacío,
+    no se ha borrado nada.
+    """
+    if not uids_actuales:
+        return 0, "catálogo vacío: no se limpia"
+
+    esperados = {str(uuid5(NAMESPACE_DNS, uid)) for uid in uids_actuales}
+    existentes = qdrant_ids_por_data_space(COL_TIT, data_space, qdrant_url, qdrant_api_key)
+    obsoletos_tit = existentes - esperados
+    if not obsoletos_tit:
+        return 0, ""
+
+    if not forzar and len(esperados) < CLEANUP_MIN_RATIO * len(existentes):
+        return 0, (
+            f"freno de seguridad: el catálogo trae {len(esperados)} y en Qdrant hay "
+            f"{len(existentes)} (< {CLEANUP_MIN_RATIO:.0%}); no se borran "
+            f"{len(obsoletos_tit)} obsoletos. Si la bajada es real, añade "
+            f"'{data_space}' a la Variable CLIO_CLEANUP_FORCE."
+        )
+
+    for collection in CLEANUP_COLLECTIONS:
+        if collection == COL_TIT:
+            obsoletos = obsoletos_tit
+        else:
+            obsoletos = qdrant_ids_por_data_space(collection, data_space, qdrant_url, qdrant_api_key) - esperados
+        if obsoletos:
+            qdrant_delete_ids(collection, sorted(obsoletos), qdrant_url, qdrant_api_key)
+            print(f"[LIMPIEZA] {data_space}: {len(obsoletos)} puntos obsoletos eliminados de '{collection}'")
+
+    return len(obsoletos_tit), ""
 
 
 # ================================================================
@@ -1394,6 +1533,934 @@ def indexar_bitds(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int
 
 
 # ================================================================
+# ── INDEXADOR 9: RAISE (Dataset Marketplace — API pública JSON)
+# ================================================================
+# API no documentada: es la que usa el propio portal (Angular) para el
+# marketplace público. Si cambia, este indexador fallará y el resto seguirá.
+RAISE_JUNK_TITLE = re.compile(r"\b(test\w*|demo|dummy|trial|prova|try)\b", re.I)
+RAISE_JUNK_DESC  = re.compile(r"lore[mr] ipsum", re.I)
+
+
+def fetch_raise_catalog() -> List[Dict]:
+    """
+    Recorre el marketplace público de RAISE paginando con skip/take.
+    Detiene cuando la página llega vacía, incompleta o repetida.
+    """
+    print("[RAISE] Solicitando catálogo...")
+    all_items: List[Dict] = []
+    seen_ids = set()
+    skip = 0
+
+    while True:
+        r = requests.get(
+            RAISE_MARKETPLACE_URL,
+            params={"searchQuery": "", "skip": skip, "take": RAISE_PAGE_SIZE},
+            verify=REQ_VERIFY,
+            timeout=60,
+        )
+        r.raise_for_status()
+        data = r.json()
+        if not data.get("success", True):
+            raise RuntimeError(f"RAISE API error: {data.get('error')}")
+
+        page_items = data.get("successObject") or []
+        if not isinstance(page_items, list) or not page_items:
+            break
+
+        new_items = [it for it in page_items if it.get("id") not in seen_ids]
+        if not new_items:
+            break
+        seen_ids.update(it.get("id") for it in new_items)
+        all_items.extend(new_items)
+        print(f"[RAISE] Página skip={skip}: {len(page_items)} datasets")
+
+        if len(page_items) < RAISE_PAGE_SIZE:
+            break
+
+        skip += RAISE_PAGE_SIZE
+
+    print(f"[RAISE] TOTAL datasets obtenidos: {len(all_items)}")
+    return all_items
+
+
+def raise_is_junk(title: str, desc: str) -> bool:
+    """Descarta datasets de prueba (test/demo/lorem ipsum) y sin descripción útil."""
+    return bool(
+        RAISE_JUNK_TITLE.search(title)
+        or RAISE_JUNK_DESC.search(desc)
+        or len(desc) < RAISE_MIN_DESC_CHARS
+    )
+
+
+def raise_name(value: Any) -> Any:
+    """{'id': 1, 'name': 'HealthSciences'} -> 'HealthSciences'"""
+    if isinstance(value, dict):
+        return value.get("name")
+    return value or None
+
+
+def indexar_raise(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int]:
+    DATA_SPACE = "RAISE"
+
+    items = fetch_raise_catalog()
+    total_recibidos = len(items)
+    print(f"[RAISE] Assets recibidos: {total_recibidos}")
+
+    ids, titulos, descripciones = [], [], []
+    extras_titles, extras_desc  = {}, {}
+    descartados = 0
+
+    for item in items:
+        asset_id = item.get("id")
+        if not asset_id:
+            continue
+
+        title_raw = (item.get("title") or "").strip()
+        desc_raw  = (item.get("description") or "").strip()
+
+        if raise_is_junk(title_raw, desc_raw):
+            descartados += 1
+            continue
+
+        title = clip_for_model(normalizar_texto(title_raw))
+        desc  = clip_for_model(normalizar_texto(desc_raw))
+        if not title and not desc:
+            continue
+
+        participant = (item.get("creator") or "").strip() or "raise"
+        uid = f"{asset_id}::raise"
+        category = raise_name(item.get("category"))
+        access = "Access request required" if item.get("isAccessRequestRequired") else "Login required"
+
+        ids.append(uid)
+        titulos.append(title)
+        descripciones.append(desc)
+
+        extras_titles[uid] = {
+            "dataset_uid":         uid,
+            "asset_id":            asset_id,
+            "participant":         participant,
+            "identifier":          uid,
+            "data_space":          DATA_SPACE,
+            "title_raw":           title_raw,
+            "description_raw":     desc_raw,
+            "keywords":            [category] if category else [],
+            "content_type":        item.get("extension") or None,
+            "in_series":           None,
+            "issued":              item.get("uploaded"),
+            "modified":            item.get("uploaded"),
+            "accrual_periodicity": None,
+            "temporal_resolution": None,
+            "temporal":            {},
+            "spatial":             None,
+            "access_rights":       access,
+            "license":             item.get("license"),
+            "language":            item.get("language"),
+            "sample_asset_id":     None,
+            "resource_paths":      f"{RAISE_PORTAL_BASE}/{quote(str(asset_id), safe='')}",
+        }
+        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
+
+    print(f"[RAISE] Descartados (prueba/sin descripción): {descartados}")
+    print(f"[RAISE] Datasets válidos: {len(ids)}")
+    indexar_en_qdrant(
+        model, ids, titulos, descripciones,
+        extras_titles, extras_desc,
+        qdrant_url, qdrant_api_key,
+    )
+
+    return total_recibidos, len(ids)
+
+
+# ================================================================
+# ── INDEXADOR 10: EOSC4Cancer (MOLGENIS Catalogue — GraphQL público)
+# ================================================================
+# Los recursos son biobancos, registros y cohortes (colecciones), no ficheros
+# descargables: el acceso a los datos se solicita a cada recurso.
+EOSC4CANCER_QUERY = """
+query ($networks: [String]) {
+  Networks(filter: {id: {equals: $networks}}) {
+    id
+    dataResources {
+      id name acronym website description keywords issued mg_updatedOn
+      type { name }
+      countries { name }
+      accessRights { name }
+      publisher { id }
+    }
+  }
+}
+"""
+
+
+def fetch_eosc4cancer_catalog() -> List[Dict]:
+    """Recursos de las redes EOSC4Cancer en el catálogo MOLGENIS (sin duplicados)."""
+    print("[EOSC4Cancer] Solicitando catálogo...")
+    r = requests.post(
+        EOSC4CANCER_GRAPHQL_URL,
+        json={"query": EOSC4CANCER_QUERY, "variables": {"networks": EOSC4CANCER_NETWORKS}},
+        verify=REQ_VERIFY,
+        timeout=120,
+    )
+    r.raise_for_status()
+    data = r.json()
+    if data.get("errors"):
+        raise RuntimeError(f"EOSC4Cancer GraphQL error: {data['errors'][:2]}")
+
+    resources: Dict[str, Dict] = {}
+    for network in (data.get("data") or {}).get("Networks") or []:
+        items = network.get("dataResources") or []
+        print(f"[EOSC4Cancer] Red '{network.get('id')}': {len(items)} recursos")
+        for item in items:
+            if item.get("id"):
+                resources.setdefault(item["id"], item)
+
+    print(f"[EOSC4Cancer] TOTAL recursos obtenidos: {len(resources)}")
+    return list(resources.values())
+
+
+def eosc4cancer_names(values: Any) -> List[str]:
+    """[{'name': 'Biobank'}, ...] -> ['Biobank', ...]"""
+    if isinstance(values, dict):
+        values = [values]
+    return [v["name"] for v in values or [] if isinstance(v, dict) and v.get("name")]
+
+
+def eosc4cancer_country(name: str) -> str:
+    """'Netherlands (the)' -> 'Netherlands'"""
+    if name.startswith("United Kingdom"):
+        return "United Kingdom"
+    return re.sub(r"\s*\(the\)$", "", name)
+
+
+def indexar_eosc4cancer(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int]:
+    DATA_SPACE = "EOSC4Cancer"
+
+    items = fetch_eosc4cancer_catalog()
+    total_recibidos = len(items)
+
+    ids, titulos, descripciones = [], [], []
+    extras_titles, extras_desc  = {}, {}
+
+    for item in items:
+        asset_id  = item["id"]
+        title_raw = (item.get("name") or asset_id).strip()
+        acronym   = (item.get("acronym") or "").strip()
+        if acronym and acronym.lower() not in title_raw.lower():
+            title_raw = f"{title_raw} ({acronym})"
+        desc_raw  = (item.get("description") or "").strip()
+
+        title = clip_for_model(normalizar_texto(title_raw))
+        desc  = clip_for_model(normalizar_texto(desc_raw))
+        if not title and not desc:
+            continue
+
+        countries = [eosc4cancer_country(c) for c in eosc4cancer_names(item.get("countries"))]
+        types     = eosc4cancer_names(item.get("type"))
+        raw_kw    = item.get("keywords") or []
+        if isinstance(raw_kw, str):
+            raw_kw = re.split(r"[;,]", raw_kw)
+        keywords  = types + [str(k).strip() for k in raw_kw if str(k).strip()]
+        publisher = (item.get("publisher") or {}).get("id")
+        access    = eosc4cancer_names(item.get("accessRights"))
+
+        uid = f"{asset_id}::eosc4cancer"
+        ids.append(uid)
+        titulos.append(title)
+        descripciones.append(desc)
+
+        extras_titles[uid] = {
+            "dataset_uid":         uid,
+            "asset_id":            asset_id,
+            "participant":         publisher or (", ".join(countries) if countries else "EOSC4Cancer"),
+            "identifier":          uid,
+            "data_space":          DATA_SPACE,
+            "title_raw":           title_raw,
+            "description_raw":     desc_raw,
+            "keywords":            keywords,
+            "content_type":        types[0] if types else None,
+            "in_series":           None,
+            "issued":              item.get("issued"),
+            "modified":            item.get("mg_updatedOn"),
+            "accrual_periodicity": None,
+            "temporal_resolution": None,
+            "temporal":            {},
+            "spatial":             countries or None,
+            "access_rights":       access[0] if access else None,
+            "license":             None,
+            "website":             item.get("website"),
+            "sample_asset_id":     None,
+            "resource_paths":      f"{EOSC4CANCER_PORTAL_BASE}/{quote(asset_id, safe='')}",
+        }
+        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
+
+    print(f"[EOSC4Cancer] Recursos válidos: {len(ids)}")
+    indexar_en_qdrant(
+        model, ids, titulos, descripciones,
+        extras_titles, extras_desc,
+        qdrant_url, qdrant_api_key,
+    )
+
+    return total_recibidos, len(ids)
+
+
+# ================================================================
+# ── INDEXADOR 11: Language Data Space (EDC Federated Catalog — búsqueda pública)
+# ================================================================
+# Es la API que usa el "LDS Central Catalogue" (language-data-space.eu/catalogue).
+# Solo se indexan corpus y recursos léxicos (no modelos ni herramientas).
+LDS_JUNK_DESC  = re.compile(r"^\s*(test\b|demo\s*$)|lore[mr] ipsum", re.I)
+# "Test Set" es un conjunto de evaluación legítimo, no un registro de prueba
+LDS_JUNK_TITLE = re.compile(r"\b(demo|dummy)\b|\btest\b(?!\s+set)", re.I)
+
+
+def fetch_lds_catalog() -> List[Dict]:
+    """Recorre el buscador del Federated Catalog del LDS (page=1,2,...; 20 por página)."""
+    print("[LDS] Solicitando catálogo...")
+    all_items: List[Dict] = []
+    seen_ids = set()
+    total = None
+
+    for page in range(1, LDS_MAX_PAGES + 1):
+        r = requests.get(LDS_SEARCH_URL, params={"page": page}, verify=REQ_VERIFY, timeout=60)
+        r.raise_for_status()
+        hits = (r.json().get("hits") or {})
+        if total is None:
+            total = (hits.get("total") or {}).get("value")
+        page_items = [h.get("_source") or {} for h in hits.get("hits") or []]
+
+        new_items = [it for it in page_items if it.get("id") and it["id"] not in seen_ids]
+        if not new_items:
+            break
+        seen_ids.update(it["id"] for it in new_items)
+        all_items.extend(new_items)
+        print(f"[LDS] Página {page}: {len(page_items)} ofertas")
+
+        if total is not None and len(all_items) >= total:
+            break
+
+    print(f"[LDS] TOTAL ofertas obtenidas: {len(all_items)} (el servidor declara {total})")
+    return all_items
+
+
+def lds_text(values: Any, preferidas=("en", "es")) -> str:
+    """[{'value': '...', 'language': 'en'}, ...] -> texto en el idioma preferido."""
+    if isinstance(values, str):
+        return values.strip()
+    if not isinstance(values, list):
+        return ""
+    textos = {
+        (v.get("language") or ""): str(v.get("value") or "").strip()
+        for v in values if isinstance(v, dict)
+    }
+    for lang in preferidas:
+        if textos.get(lang):
+            return textos[lang]
+    return next((t for t in textos.values() if t), "")
+
+
+def lds_keywords(values: Any) -> List[str]:
+    out = []
+    for v in values or []:
+        kw = v.get("value") if isinstance(v, dict) else v
+        if kw and str(kw).strip() and str(kw).strip() not in out:
+            out.append(str(kw).strip())
+    return out
+
+
+def indexar_lds(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int]:
+    DATA_SPACE = "LDS"
+
+    items = fetch_lds_catalog()
+    total_recibidos = len(items)
+
+    ids, titulos, descripciones = [], [], []
+    extras_titles, extras_desc  = {}, {}
+    otros_tipos = descartados = 0
+
+    for item in items:
+        lr_type = (item.get("lrType") or "").strip().lower()
+        if lr_type not in LDS_LR_TYPES:
+            otros_tipos += 1
+            continue
+
+        offer_id  = item["id"]
+        title_raw = lds_text(item.get("name"))
+        desc_raw  = lds_text(item.get("description"))
+        if LDS_JUNK_DESC.search(desc_raw) or LDS_JUNK_TITLE.search(title_raw):
+            descartados += 1
+            continue
+
+        title = clip_for_model(normalizar_texto(title_raw))
+        desc  = clip_for_model(normalizar_texto(desc_raw))
+        if not title and not desc:
+            continue
+
+        languages = [l for l in item.get("dctLanguage") or [] if isinstance(l, str)]
+        keywords  = list(dict.fromkeys([lr_type] + languages + lds_keywords(item.get("keyword"))))
+        media     = [m for m in item.get("mediaType") or [] if isinstance(m, str)]
+        created   = _epoch_ms_to_iso(item.get("createdAt"))
+
+        uid = f"{offer_id}::lds"
+        ids.append(uid)
+        titulos.append(title)
+        descripciones.append(desc)
+
+        extras_titles[uid] = {
+            "dataset_uid":         uid,
+            "asset_id":            item.get("assetId") or offer_id,
+            "participant":         "Language Data Space",
+            "identifier":          uid,
+            "data_space":          DATA_SPACE,
+            "title_raw":           title_raw,
+            "description_raw":     desc_raw,
+            "keywords":            keywords,
+            "content_type":        ", ".join(media) or None,
+            "in_series":           None,
+            "issued":              created,
+            "modified":            created,
+            "accrual_periodicity": None,
+            "temporal_resolution": None,
+            "temporal":            {},
+            "spatial":             None,
+            "access_rights":       item.get("accessPolicyTitle"),
+            "license":             item.get("contractPolicyTitle"),
+            "language":            languages or None,
+            "lr_type":             lr_type,
+            "sample_asset_id":     None,
+            "resource_paths":      f"{LDS_PORTAL_BASE}/{quote(offer_id, safe='')}",
+        }
+        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
+
+    print(f"[LDS] Omitidos por tipo (modelos/herramientas): {otros_tipos}")
+    print(f"[LDS] Descartados (prueba): {descartados}")
+    print(f"[LDS] Recursos válidos: {len(ids)}")
+    indexar_en_qdrant(
+        model, ids, titulos, descripciones,
+        extras_titles, extras_desc,
+        qdrant_url, qdrant_api_key,
+    )
+
+    return total_recibidos, len(ids)
+
+
+# ================================================================
+# ── INDEXADOR 12: CEADS (Common European Agricultural Data Space — DCAT-AP)
+# ================================================================
+# Catálogo DCAT-AP (JSON-LD) en una sola petición. CEADS no guarda los datos:
+# la ficha remite al proveedor / iniciativa. Como dct:description repite el
+# título, se compone una descripción con sector, proveedor y país para que la
+# búsqueda semántica tenga algo más de contexto.
+EU_COUNTRY_NAMES = {
+    "AUT": "Austria", "BEL": "Belgium", "BGR": "Bulgaria", "HRV": "Croatia", "CYP": "Cyprus",
+    "CZE": "Czechia", "DNK": "Denmark", "EST": "Estonia", "FIN": "Finland", "FRA": "France",
+    "DEU": "Germany", "GRC": "Greece", "HUN": "Hungary", "IRL": "Ireland", "ITA": "Italy",
+    "LVA": "Latvia", "LTU": "Lithuania", "LUX": "Luxembourg", "MLT": "Malta", "NLD": "Netherlands",
+    "POL": "Poland", "PRT": "Portugal", "ROU": "Romania", "SVK": "Slovakia", "SVN": "Slovenia",
+    "ESP": "Spain", "SWE": "Sweden", "NOR": "Norway", "CHE": "Switzerland", "GBR": "United Kingdom",
+}
+HVD_REGULATION = "http://data.europa.eu/eli/reg_impl/2023/138/oj"   # High-value datasets
+
+
+def fetch_ceads_catalog() -> List[Dict]:
+    print("[CEADS] Solicitando catálogo DCAT-AP...")
+    r = requests.get(
+        CEADS_CATALOG_URL,
+        headers={"Accept": "application/ld+json"},
+        verify=REQ_VERIFY,
+        timeout=60,
+    )
+    r.raise_for_status()
+    items = r.json().get("dcat:dataset") or []
+    if isinstance(items, dict):
+        items = [items]
+    print(f"[CEADS] TOTAL datasets obtenidos: {len(items)}")
+    return items
+
+
+def jsonld_value(v: Any) -> str:
+    """{'@value': 'x'} | [{'@value': 'x'}] | 'x' -> 'x'"""
+    if isinstance(v, list):
+        v = v[0] if v else None
+    if isinstance(v, dict):
+        v = v.get("@value") or v.get("@id")
+    return str(v).strip() if v else ""
+
+
+def jsonld_list(v: Any) -> List[Any]:
+    if v is None:
+        return []
+    return v if isinstance(v, list) else [v]
+
+
+def indexar_ceads(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int]:
+    DATA_SPACE = "CEADS"
+
+    items = fetch_ceads_catalog()
+    total_recibidos = len(items)
+
+    ids, titulos, descripciones = [], [], []
+    extras_titles, extras_desc  = {}, {}
+
+    for item in items:
+        slug      = jsonld_value(item.get("dct:identifier"))
+        page_url  = item.get("@id") or (f"{CEADS_PORTAL_BASE}/{quote(slug, safe='')}" if slug else "")
+        if not slug and not page_url:
+            continue
+        slug = slug or page_url.rstrip("/").rsplit("/", 1)[-1]
+
+        title_raw = jsonld_value(item.get("dct:title"))
+        desc_raw  = jsonld_value(item.get("dct:description"))
+        publisher = jsonld_value((item.get("dct:publisher") or {}).get("foaf:name")) if isinstance(item.get("dct:publisher"), dict) else ""
+        sectors   = [jsonld_value(k) for k in jsonld_list(item.get("dcat:keyword")) if jsonld_value(k)]
+        countries = [
+            EU_COUNTRY_NAMES.get(c.rsplit("/", 1)[-1], c.rsplit("/", 1)[-1])
+            for c in (jsonld_value(s) for s in jsonld_list(item.get("dct:spatial"))) if c
+        ]
+        legislation = [jsonld_value(l) for l in jsonld_list(item.get("dcatap:applicableLegislation"))]
+        high_value  = HVD_REGULATION in legislation
+
+        # Descripción compuesta si la original solo repite el título
+        if not desc_raw or desc_raw.lower() == title_raw.lower():
+            partes = [f"{title_raw}: agricultural dataset listed in the Common European Agricultural Data Space (CEADS)"]
+            if sectors:
+                partes.append(f"Sector: {', '.join(sectors)}")
+            if publisher:
+                partes.append(f"Provider: {publisher}")
+            if countries:
+                partes.append(f"Country: {', '.join(countries)}")
+            if high_value:
+                partes.append("High-value dataset")
+            desc_index = ". ".join(partes) + "."
+        else:
+            desc_index = desc_raw
+
+        title = clip_for_model(normalizar_texto(title_raw))
+        desc  = clip_for_model(normalizar_texto(desc_index))
+        if not title and not desc:
+            continue
+
+        uid = f"{slug}::ceads"
+        ids.append(uid)
+        titulos.append(title)
+        descripciones.append(desc)
+
+        extras_titles[uid] = {
+            "dataset_uid":         uid,
+            "asset_id":            slug,
+            "participant":         publisher or "CEADS",
+            "identifier":          uid,
+            "data_space":          DATA_SPACE,
+            "title_raw":           title_raw,
+            "description_raw":     desc_index,
+            "keywords":            sectors + (["High-value"] if high_value else []),
+            "content_type":        None,
+            "in_series":           None,
+            "issued":              None,
+            "modified":            jsonld_value(item.get("dct:modified")) or None,
+            "accrual_periodicity": None,
+            "temporal_resolution": None,
+            "temporal":            {},
+            "spatial":             countries or None,
+            "access_rights":       None,
+            "license":             None,
+            "applicable_legislation": legislation or None,
+            "sample_asset_id":     None,
+            "resource_paths":      page_url,
+        }
+        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
+
+    print(f"[CEADS] Datasets válidos: {len(ids)}")
+    indexar_en_qdrant(
+        model, ids, titulos, descripciones,
+        extras_titles, extras_desc,
+        qdrant_url, qdrant_api_key,
+    )
+
+    return total_recibidos, len(ids)
+
+# ================================================================
+# 13. EUROPEANA  (una entrada por institución)
+# ================================================================
+# Europeana agrega ~63 M de fichas de objetos (cuadros, fotos, libros…) de
+# museos, bibliotecas y archivos. Indexarlos uno a uno ahogaría al resto de
+# espacios, así que se indexa una entrada por INSTITUCIÓN titular
+# (DATA_PROVIDER), p. ej. "Museo Galileo – Istituto e Museo di Storia della
+# Scienza": "esta institución tiene material sobre X".
+#   - Lista de instituciones: faceta DATA_PROVIDER (1 petición). Solo cuenta
+#     los objetos de los que la institución es titular, así que los
+#     agregadores puros (Hispana, Deutsche Digitale Bibliothek…) no aparecen.
+#   - Fichas de organización (Entity API, ~56 peticiones): nombre original,
+#     descripción y la página de la institución en Europeana.
+#   - 1 petición por institución: facetas (tipo, país, licencia, idioma,
+#     años) + títulos de ejemplo para componer la descripción.
+# "View dataset" abre la página de la institución en Europeana.
+EUROPEANA_ENTITY_SEARCH_URL = "https://api.europeana.eu/entity/search"
+EUROPEANA_ORG_PAGE = "https://www.europeana.eu/en/collections/organisation"
+EUROPEANA_TYPE_LABELS = {
+    "IMAGE": "images", "TEXT": "texts", "SOUND": "sound recordings",
+    "VIDEO": "videos", "3D": "3D objects",
+}
+EUROPEANA_LANG_NAMES = {
+    "bg": "Bulgarian", "ca": "Catalan", "cs": "Czech", "da": "Danish", "de": "German",
+    "el": "Greek", "en": "English", "es": "Spanish", "et": "Estonian", "eu": "Basque",
+    "fi": "Finnish", "fr": "French", "ga": "Irish", "gl": "Galician", "hr": "Croatian",
+    "hu": "Hungarian", "is": "Icelandic", "it": "Italian", "la": "Latin", "lt": "Lithuanian",
+    "lv": "Latvian", "mt": "Maltese", "nl": "Dutch", "no": "Norwegian", "pl": "Polish",
+    "pt": "Portuguese", "ro": "Romanian", "ru": "Russian", "sk": "Slovak", "sl": "Slovenian",
+    "sr": "Serbian", "sv": "Swedish", "tr": "Turkish", "uk": "Ukrainian", "cy": "Welsh",
+}
+EUROPEANA_RS_LABELS = {
+    "InC": "In copyright", "InC-EDU": "In copyright, educational use permitted",
+    "InC-OW-EU": "In copyright, EU orphan work", "NoC-NC": "No copyright, non-commercial use only",
+    "NoC-OKLR": "No copyright, other known legal restrictions", "CNE": "Copyright not evaluated",
+}
+EUROPEANA_UNTITLED = re.compile(
+    r"^\W*(untitled|no title|sin t[ií]tulo|sans titre|ohne titel|senza titolo|bez tytu[lł]u|"
+    r"zonder titel|χωρίς τίτλο|utan titel|uden titel|nimetu|bez n[aá]zvu|n/?a|\?+|-+)\W*$",
+    re.I,
+)
+EUROPEANA_FACETS = ["TYPE", "COUNTRY", "PROVIDER", "RIGHTS", "proxy_dc_type.en",
+                    "LANGUAGE", "YEAR", "foaf_organization"]
+
+
+def europeana_get(session: requests.Session, url: str, params: List[Tuple[str, Any]], intentos: int = 4) -> Dict:
+    for i in range(intentos):
+        try:
+            r = session.get(url, params=params, verify=REQ_VERIFY, timeout=90)
+            if r.status_code in (429, 500, 502, 503, 504):
+                raise requests.HTTPError(f"HTTP {r.status_code}")
+            r.raise_for_status()
+            data = r.json()
+            if data.get("success") is False:
+                raise RuntimeError(data.get("error") or "respuesta success=false")
+            return data
+        except Exception:
+            if i == intentos - 1:
+                raise
+            time.sleep(2 ** i)
+    return {}
+
+
+def _norm_label(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip().lower()
+
+
+def fetch_europeana_data_providers(session: requests.Session, api_key: str) -> List[Tuple[str, int]]:
+    print("[Europeana] Solicitando lista de instituciones (DATA_PROVIDER)...")
+    data = europeana_get(session, EUROPEANA_SEARCH_URL, [
+        ("wskey", api_key), ("query", "*"), ("rows", "0"), ("profile", "facets"),
+        ("facet", "DATA_PROVIDER"), ("f.DATA_PROVIDER.facet.limit", "50000"),
+    ])
+    for f in data.get("facets") or []:
+        if f.get("name") == "DATA_PROVIDER":
+            provs = [(x["label"], int(x["count"])) for x in f.get("fields") or []]
+            print(f"[Europeana] {len(provs)} instituciones, {data.get('totalResults')} objetos en total")
+            return provs
+    return []
+
+
+def fetch_europeana_organizations(session: requests.Session, api_key: str) -> Dict[str, Dict]:
+    """Todas las fichas de organización de la Entity API: {id_numérico: entidad}."""
+    print("[Europeana] Descargando fichas de organizaciones (Entity API)...")
+    orgs, page = {}, 1
+    while page <= 500:
+        data = europeana_get(session, EUROPEANA_ENTITY_SEARCH_URL, [
+            ("wskey", api_key), ("query", "*"), ("type", "organization"),
+            ("pageSize", "100"), ("page", str(page)),
+        ])
+        items = data.get("items") or []
+        for e in items:
+            oid = str(e.get("id", "")).rsplit("/", 1)[-1]
+            if oid:
+                orgs[oid] = e
+        if not items or not data.get("next"):
+            break
+        page += 1
+    print(f"[Europeana] {len(orgs)} fichas de organización")
+    return orgs
+
+
+def fetch_europeana_institution_summary(session: requests.Session, api_key: str, label: str) -> Dict:
+    params = [
+        ("wskey", api_key), ("query", "*"),
+        ("qf", 'DATA_PROVIDER:"' + label.replace('"', '\\"') + '"'),
+        ("rows", "20"), ("profile", "minimal facets"),
+        ("f.DEFAULT.facet.limit", "6"), ("f.YEAR.facet.limit", "1000"),
+    ] + [("facet", f) for f in EUROPEANA_FACETS]
+    data = europeana_get(session, EUROPEANA_SEARCH_URL, params)
+    facetas = {
+        f["name"]: [(x["label"], int(x["count"])) for x in f.get("fields") or []]
+        for f in data.get("facets") or []
+    }
+    return {"total": data.get("totalResults") or 0, "facets": facetas, "items": data.get("items") or []}
+
+
+def europeana_rights_label(url: str) -> str:
+    u = (url or "").rstrip("/")
+    m = re.search(r"creativecommons\.org/licenses/([a-z-]+)", u)
+    if m:
+        return "CC " + m.group(1).upper()
+    if "publicdomain/zero" in u:
+        return "CC0"
+    if "publicdomain/mark" in u:
+        return "Public domain"
+    m = re.search(r"rightsstatements\.org/vocab/([A-Za-z-]+)", u)
+    if m:
+        return EUROPEANA_RS_LABELS.get(m.group(1), m.group(1))
+    return ""
+
+
+def europeana_year_range(years: List[Tuple[str, int]]) -> str:
+    """Rango de años descartando el 2 % de cada extremo (fechas erróneas sueltas)."""
+    vals = sorted((int(y), c) for y, c in years if str(y).isdigit() and 0 < int(y) <= datetime.now().year)
+    total = sum(c for _, c in vals)
+    if not total:
+        return ""
+    lo = hi = None
+    acc = 0
+    for y, c in vals:
+        acc += c
+        if lo is None and acc >= total * 0.02:
+            lo = y
+        if acc >= total * 0.98:
+            hi = y
+            break
+    return str(lo) if lo == hi else f"{lo}–{hi}"
+
+
+def europeana_examples(items: List[Dict], n: int = 5) -> List[str]:
+    vistos, ejemplos = set(), []
+    for it in items:
+        t = ((it.get("title") or [""])[0] or "").strip()
+        k = t.lower()
+        if len(t) < 4 or k in vistos or EUROPEANA_UNTITLED.match(t):
+            continue
+        vistos.add(k)
+        ejemplos.append(t[:120])
+        if len(ejemplos) >= n:
+            break
+    return ejemplos
+
+
+def europeana_org_names(entity: Dict) -> Tuple[str, str]:
+    """(nombre en inglés, nombre original si es distinto)"""
+    pl = entity.get("prefLabel") or {}
+    en = (pl.get("en") or "").strip()
+    original = next((str(v).strip() for k, v in pl.items() if k != "en" and v and _norm_label(v) != _norm_label(en)), "")
+    return en, original
+
+
+def europeana_is_aggregator(entity: Dict) -> bool:
+    roles = [str(r.get("id", r) if isinstance(r, dict) else r) for r in entity.get("europeanaRole") or []]
+    return entity.get("type") == "Aggregator" or any(r.endswith("/Aggregator") for r in roles)
+
+
+def europeana_resolve_org(label: str, summary: Dict, orgs: Dict[str, Dict],
+                          label_index: Dict[str, List[str]]) -> Tuple[str, str]:
+    """(id de la organización titular, método: 'nombre' | 'faceta' | '')."""
+    total = summary["total"] or 0
+    en_facet = [(o.rsplit("/", 1)[-1], c) for o, c in summary["facets"].get("foaf_organization", [])]
+    candidatos = [oid for oid, c in en_facet if total and c >= total * 0.95]
+    # 1) por nombre
+    por_nombre = label_index.get(_norm_label(label), [])
+    if len(por_nombre) == 1:
+        return por_nombre[0], "nombre"
+    if len(por_nombre) > 1:
+        comunes = [o for o in por_nombre if o in candidatos]
+        if len(comunes) == 1:
+            return comunes[0], "nombre"
+    # 2) por la faceta de organizaciones, descartando agregadores
+    agregadores = {_norm_label(p) for p, _ in summary["facets"].get("PROVIDER", [])}
+    restantes = [
+        oid for oid in candidatos
+        if oid in orgs
+        and not europeana_is_aggregator(orgs[oid])
+        and _norm_label((orgs[oid].get("prefLabel") or {}).get("en", "")) not in agregadores
+    ]
+    return (restantes[0], "faceta") if len(restantes) == 1 else ("", "")
+
+
+def indexar_europeana(model, qdrant_url: str, qdrant_api_key: str, api_key: str = None) -> Tuple[int, int]:
+    DATA_SPACE = "Europeana"
+    api_key = api_key or os.environ.get("EUROPEANA_API_KEY", "")
+    if not api_key:
+        raise RuntimeError("Falta la API key de Europeana (Variable/entorno EUROPEANA_API_KEY)")
+
+    session = requests.Session()
+    proveedores = fetch_europeana_data_providers(session, api_key)
+    total_recibidos = len(proveedores)
+    candidatas = [(l, c) for l, c in proveedores if c >= EUROPEANA_MIN_OBJECTS]
+    print(f"[Europeana] {len(candidatas)} instituciones con >= {EUROPEANA_MIN_OBJECTS} objetos")
+
+    orgs = fetch_europeana_organizations(session, api_key)
+    label_index: Dict[str, List[str]] = {}
+    for oid, e in orgs.items():
+        nombres = list((e.get("prefLabel") or {}).values())
+        for vs in (e.get("altLabel") or {}).values():
+            nombres += vs if isinstance(vs, list) else [vs]
+        for n in {_norm_label(x) for x in nombres if x}:
+            label_index.setdefault(n, []).append(oid)
+
+    # 1) Resumen de cada institución
+    resumenes, fallos = [], 0
+    for i, (label, count) in enumerate(candidatas, 1):
+        try:
+            r = fetch_europeana_institution_summary(session, api_key, label)
+            oid, metodo = europeana_resolve_org(label, r, orgs, label_index)
+            resumenes.append([label, count, r, oid, metodo])
+        except Exception as e:
+            fallos += 1
+            print(f"[Europeana] ✗ {label}: {type(e).__name__}: {e}")
+        if i % 200 == 0:
+            print(f"[Europeana] Resúmenes {i}/{len(candidatas)} (fallos: {fallos})", flush=True)
+    if candidatas and fallos / len(candidatas) > EUROPEANA_MAX_FAIL_RATIO:
+        raise RuntimeError(f"Fallaron {fallos}/{len(candidatas)} instituciones; se aborta para no limpiar de más")
+    # Si la faceta asigna la misma organización a varias instituciones, es un
+    # intermediario y no la titular: esas instituciones se quedan sin ficha.
+    por_faceta: Dict[str, int] = {}
+    for res in resumenes:
+        if res[4] == "faceta":
+            por_faceta[res[3]] = por_faceta.get(res[3], 0) + 1
+    for res in resumenes:
+        if res[4] == "faceta" and por_faceta[res[3]] > 1:
+            res[3], res[4] = "", ""
+    sin_ficha = sum(1 for res in resumenes if not res[3])
+    print(f"[Europeana] Instituciones sin ficha de organización (enlace de búsqueda): {sin_ficha}")
+
+    # 2) Una institución puede aparecer con varias grafías en DATA_PROVIDER:
+    #    se agrupan por organización y se suman sus facetas.
+    grupos: Dict[str, List[Tuple[str, int, Dict]]] = {}
+    for label, count, r, oid, _ in resumenes:
+        grupos.setdefault(oid or f"dp:{_norm_label(label)}", []).append((label, count, r))
+
+    def top(fac: Dict, key: str) -> List[Tuple[str, int]]:
+        return fac.get(key) or []
+
+    def sumar_facetas(miembros) -> Dict[str, List[Tuple[str, int]]]:
+        acc: Dict[str, Dict[str, int]] = {}
+        for _, _, r in miembros:
+            for fname, vals in r["facets"].items():
+                d = acc.setdefault(fname, {})
+                for lab, c in vals:
+                    d[lab] = d.get(lab, 0) + c
+        return {f: sorted(v.items(), key=lambda x: -x[1]) for f, v in acc.items()}
+
+    ids, titulos, descripciones = [], [], []
+    extras_titles, extras_desc  = {}, {}
+
+    for clave, miembros in grupos.items():
+        miembros.sort(key=lambda m: -m[1])
+        label   = re.sub(r"\s+", " ", miembros[0][0]).strip()
+        fac     = sumar_facetas(miembros) if len(miembros) > 1 else miembros[0][2]["facets"]
+        total   = sum((m[2]["total"] or m[1]) for m in miembros)
+        oid     = "" if clave.startswith("dp:") else clave
+        entidad = orgs.get(oid, {})
+
+        nombre_en, nombre_orig = europeana_org_names(entidad) if entidad else ("", "")
+        nombre_en = nombre_en or label
+        if _norm_label(nombre_orig) == _norm_label(nombre_en):
+            nombre_orig = ""
+        if nombre_orig:
+            title_raw = f"{nombre_orig} ({nombre_en})"
+        else:
+            title_raw = nombre_en
+        desc_entidad = ((entidad.get("description") or {}).get("en") or "").strip()
+        siglas = [a for vs in (entidad.get("acronym") or {}).values() for a in (vs if isinstance(vs, list) else [vs])]
+
+        def principales(key: str, minimo: float = 0.10) -> List[str]:
+            """Valores de la faceta con al menos el 10 % de los objetos."""
+            return [v for v, c in top(fac, key) if total and c >= total * minimo]
+
+        provs     = top(fac, "PROVIDER")
+        agregador = provs[0][0] if provs and provs[0][1] >= total * 0.5 else ""
+        if _norm_label(agregador) in (_norm_label(nombre_en), _norm_label(nombre_orig), _norm_label(label)):
+            agregador = ""
+        paises  = [p for p in principales("COUNTRY") if p != "Europe"][:3]
+        tipos   = [EUROPEANA_TYPE_LABELS.get(t, t.lower()) for t, _ in top(fac, "TYPE")][:3]
+        clases  = [t for t, _ in top(fac, "proxy_dc_type.en")
+                   if t and t.upper() not in EUROPEANA_TYPE_LABELS and not t.startswith("http")][:4]
+        idiomas = [EUROPEANA_LANG_NAMES.get(l, l) for l in principales("LANGUAGE") if l not in ("mul", "zxx", "und")][:3]
+        licencias = list(dict.fromkeys(filter(None, (europeana_rights_label(u) for u in principales("RIGHTS")))))[:2]
+        anios   = europeana_year_range(top(fac, "YEAR"))
+        ejemplos = europeana_examples([it for m in miembros for it in m[2]["items"]])
+
+        cabecera = nombre_en + (f" ({', '.join(siglas[:1])})" if siglas else "")
+        if nombre_orig:
+            cabecera += f" — {nombre_orig}"
+        if desc_entidad:
+            cabecera += f": {desc_entidad}"
+        if paises:
+            cabecera += f" ({', '.join(paises)})"
+        partes = [cabecera, f"{total:,} digitised cultural heritage objects published on Europeana"]
+        if tipos:
+            partes.append("Content: " + ", ".join(tipos) + (f" ({', '.join(clases)})" if clases else ""))
+        if anios:
+            partes.append(f"Dates: {anios}")
+        if idiomas:
+            partes.append("Language: " + ", ".join(idiomas))
+        if licencias:
+            partes.append("Rights: " + "; ".join(licencias))
+        if agregador:
+            partes.append(f"Aggregated by {agregador}")
+        if ejemplos:
+            partes.append("Examples: " + "; ".join(f'"{e}"' for e in ejemplos))
+        desc_raw = ". ".join(partes) + "."
+
+        title = clip_for_model(normalizar_texto(title_raw))
+        desc  = clip_for_model(normalizar_texto(desc_raw))
+        if not title:
+            continue
+
+        if oid:
+            page_url = f"{EUROPEANA_ORG_PAGE}/{oid}"
+        else:
+            page_url = (f"{EUROPEANA_PORTAL_SEARCH}?query=&qf="
+                        + quote('DATA_PROVIDER:"' + miembros[0][0] + '"', safe=""))
+
+        uid = f"{oid or _norm_label(label)}::europeana"
+        ids.append(uid)
+        titulos.append(title)
+        descripciones.append(desc)
+
+        extras_titles[uid] = {
+            "dataset_uid":         uid,
+            "asset_id":            oid or label,
+            "participant":         nombre_en,
+            "identifier":          uid,
+            "data_space":          DATA_SPACE,
+            "title_raw":           title_raw,
+            "description_raw":     desc_raw,
+            "keywords":            list(dict.fromkeys(tipos + clases[:2] + paises[:1])),
+            "content_type":        None,
+            "in_series":           None,
+            "issued":              None,
+            "modified":            None,
+            "accrual_periodicity": None,
+            "temporal_resolution": None,
+            "temporal":            {"range": anios} if anios else {},
+            "spatial":             paises or None,
+            "access_rights":       None,
+            "license":             "; ".join(licencias) or None,
+            "applicable_legislation": None,
+            "sample_asset_id":     None,
+            "n_objects":           total,
+            "europeana_data_providers": [m[0] for m in miembros],
+            "resource_paths":      page_url,
+        }
+        extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
+
+    print(f"[Europeana] Instituciones válidas: {len(ids)}")
+    indexar_en_qdrant(
+        model, ids, titulos, descripciones,
+        extras_titles, extras_desc,
+        qdrant_url, qdrant_api_key,
+    )
+
+    return total_recibidos, len(ids)
+
+
+# ================================================================
 # TASK PRINCIPAL
 # ================================================================
 def ejecutar_indexacion_clio(**context):
@@ -1404,10 +2471,14 @@ def ejecutar_indexacion_clio(**context):
     clio_qdrant_api_key = Variable.get("CLIO_QDRANT_API_KEY", default="")
     federated_catalog_host = Variable.get("FEDERATED_CATALOG_HOST")
     limit = int(Variable.get("LIMIT", default="10000"))
+    cleanup_force = {
+        s.strip() for s in (Variable.get("CLIO_CLEANUP_FORCE", default="") or "").split(",") if s.strip()
+    }
 
     epdata_email         = Variable.get("EPDATA_EMAIL")
     epdata_password      = Variable.get("EPDATA_PSW")
     epdata_refresh_token = Variable.get("EPDATA_REFRESH_TOKEN")
+    europeana_api_key    = Variable.get("EUROPEANA_API_KEY", default="")
 
     clio_qdrant_url = f"http://{clio_qdrant_host}:6333"
     fc_query_url    = f"http://{federated_catalog_host}:39195/api/catalog/v1alpha/catalog/query"
@@ -1418,6 +2489,7 @@ def ejecutar_indexacion_clio(**context):
     print(f"Qdrant CLIO:            {clio_qdrant_url}")
     print(f"Federated Catalog URL:  {fc_query_url}")
     print(f"Limit:                  {limit}")
+    print(f"Limpieza forzada en:    {', '.join(sorted(cleanup_force)) or '(ninguno)'}")
     print(f"EPData email:           {epdata_email}")
     print(f"Modelo embeddings:      {MODEL_NAME}")
     print(f"Tamaño vector:          {VECTOR_SIZE}")
@@ -1504,21 +2576,68 @@ def ejecutar_indexacion_clio(**context):
             "bitDS",
             lambda: indexar_bitds(model, clio_qdrant_url, clio_qdrant_api_key),
         ),
+        (
+            "RAISE",
+            lambda: indexar_raise(model, clio_qdrant_url, clio_qdrant_api_key),
+        ),
+        (
+            "EOSC4Cancer",
+            lambda: indexar_eosc4cancer(model, clio_qdrant_url, clio_qdrant_api_key),
+        ),
+        (
+            "LDS",
+            lambda: indexar_lds(model, clio_qdrant_url, clio_qdrant_api_key),
+        ),
+        (
+            "CEADS",
+            lambda: indexar_ceads(model, clio_qdrant_url, clio_qdrant_api_key),
+        ),
+        (
+            "Europeana",
+            lambda: indexar_europeana(model, clio_qdrant_url, clio_qdrant_api_key, europeana_api_key),
+        ),
     ]
 
     for nombre, fn in indexadores:
         print(f"\n{'=' * 60}")
         print(f"  INICIANDO INDEXACIÓN: {nombre}")
         print(f"{'=' * 60}")
+        UIDS_INDEXADOS.clear()
         try:
             recibidos, indexados = fn()
-            resultados[nombre] = {"recibidos": recibidos, "indexados": indexados, "error": None}
+            resultados[nombre] = {
+                "recibidos": recibidos, "indexados": indexados,
+                "eliminados": 0, "aviso": None, "error": None,
+            }
             print(f"[{nombre}] ✓ OK — recibidos: {recibidos}, indexados: {indexados}")
         except Exception as e:
             msg = f"{type(e).__name__}: {e}"
             print(f"\n[{nombre}] ✗ ERROR — {msg}")
             traceback.print_exc()
-            resultados[nombre] = {"recibidos": 0, "indexados": 0, "error": msg}
+            resultados[nombre] = {
+                "recibidos": 0, "indexados": 0,
+                "eliminados": 0, "aviso": None, "error": msg,
+            }
+            continue  # si el indexador falla, no se limpia nada de ese espacio
+
+        # Limpieza de obsoletos (solo si el indexador terminó bien)
+        for data_space, uids in UIDS_INDEXADOS.items():
+            try:
+                eliminados, aviso = limpiar_obsoletos(
+                    data_space, uids, clio_qdrant_url, clio_qdrant_api_key,
+                    forzar=data_space in cleanup_force or nombre in cleanup_force,
+                )
+                resultados[nombre]["eliminados"] += eliminados
+                if aviso:
+                    resultados[nombre]["aviso"] = aviso
+                    print(f"[{nombre}] ⚠ LIMPIEZA OMITIDA — {aviso}")
+                elif eliminados:
+                    print(f"[{nombre}] 🧹 {eliminados} datasets obsoletos eliminados")
+            except Exception as e:
+                msg = f"limpieza fallida: {type(e).__name__}: {e}"
+                resultados[nombre]["aviso"] = msg
+                print(f"[{nombre}] ⚠ {msg}")
+                traceback.print_exc()
 
     # ============================================================
     # RESUMEN FINAL
@@ -1530,25 +2649,36 @@ def ejecutar_indexacion_clio(**context):
     print("\n" + "=" * 60)
     print("  RESUMEN FINAL — INDEXACIÓN CLIO")
     print("=" * 60)
-    print(f"{'Espacio de datos':<20} {'Recibidos':>10} {'Indexados':>10}  {'Estado'}")
-    print("-" * 60)
+    total_eliminados = sum(v["eliminados"] for v in resultados.values())
+    espacios_con_aviso = [k for k, v in resultados.items() if v["aviso"]]
+
+    print(f"{'Espacio de datos':<20} {'Recibidos':>10} {'Indexados':>10} {'Eliminados':>11}  {'Estado'}")
+    print("-" * 72)
     for nombre, res in resultados.items():
-        estado = f"✗ ERROR: {res['error']}" if res["error"] else "✓ OK"
-        print(f"{nombre:<20} {res['recibidos']:>10} {res['indexados']:>10}  {estado}")
-    print("-" * 60)
-    print(f"{'TOTAL':<20} {total_recibidos:>10} {total_indexados:>10}")
-    print("=" * 60)
+        if res["error"]:
+            estado = f"✗ ERROR: {res['error']}"
+        elif res["aviso"]:
+            estado = "⚠ OK (limpieza omitida)"
+        else:
+            estado = "✓ OK"
+        print(f"{nombre:<20} {res['recibidos']:>10} {res['indexados']:>10} {res['eliminados']:>11}  {estado}")
+    print("-" * 72)
+    print(f"{'TOTAL':<20} {total_recibidos:>10} {total_indexados:>10} {total_eliminados:>11}")
+    print("=" * 72)
 
     if espacios_con_error:
         print(f"\n⚠ Espacios con error: {', '.join(espacios_con_error)}")
     else:
         print("\n✓ Todos los espacios de datos indexados correctamente.")
+    for nombre in espacios_con_aviso:
+        print(f"⚠ {nombre}: {resultados[nombre]['aviso']}")
 
     return {
         "status": "partial_error" if espacios_con_error else "success",
         "timestamp": str(datetime.utcnow()),
         "total_recibidos": total_recibidos,
         "total_indexados": total_indexados,
+        "total_eliminados": total_eliminados,
         "por_espacio": resultados,
     }
 
