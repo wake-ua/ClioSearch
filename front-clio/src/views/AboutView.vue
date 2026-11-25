@@ -60,7 +60,7 @@ const DSList = [
     description: 'Agrifood Data Space Demonstrator for Sovereign Data-Sharing and Artificial Intelligence Services.',
     url: 'https://portal.agrospai.udl.cat/',
     tech: 'Pontus-X',
-    n_datasets: '50+',
+    n_datasets: '250+',
     img_path: 'https://agrospai.udl.cat/en/img/logo.svg',
     categories: ['Agriculture', 'AI', 'Research', 'Open Data']
   },

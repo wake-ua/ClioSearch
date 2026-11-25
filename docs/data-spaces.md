@@ -22,7 +22,7 @@ Each record is stored with a stable id (`<dataset id>::<suffix>`), so re-running
 |---|---|---|---|---|
 | Heleade | Protected natural areas | Federated Catalog (EDC) | All assets, up to the `LIMIT` Variable | 150+ |
 | VegDS | Agriculture | VegDS public API | Assets whose origin is VegDS | 200+ |
-| AgrospAI | Agrifood / AI | Pontus-X Aquarius | Assets tagged `agrospai` | 50+ |
+| AgrospAI | Agrifood / AI | AgrospAI Ocean Node | Datasets tagged `agrospai` | ~300 |
 | NEREIDAS | Marine | EDC public catalogue | All datasets | 90+ |
 | ForestDS | Forestry / environment | ArcGIS Hub DCAT-AP 3.0 | All datasets | 30+ |
 | bitDS | Tourism (Balearic Islands) | EDC catalogue query | All datasets | ~765 |
@@ -36,8 +36,10 @@ Each record is stored with a stable id (`<dataset id>::<suffix>`), so re-running
 
 ### Heleade
 - **Source:** the Federated Catalog of the Heleade data space (EDC). Its host comes from the Airflow Variable `FEDERATED_CATALOG_HOST`.
-- **Particularities:** the Variable `LIMIT` caps how many assets are requested. If it is lowered, the cleanup step can delete assets that are simply beyond the limit.
-- **Link:** the asset's page in the Heleade portal.
+- **Particularities:**
+  - The Variable `LIMIT` caps how many assets are requested. If it is lowered, the cleanup step can delete assets that are simply beyond the limit.
+  - The asset page needs the provider's connection id in the URL (`?provider=provider-ebird`). The Federated Catalog does not give it per dataset, so it is read from the portal's public API (`/api/catalog/assets`). With a generic value the page fails to load.
+- **Link:** the asset's page in the Heleade portal (`dataspace.heleade.iuii.ua.es/catalog/<id>?provider=<provider>`).
 
 ### VegDS
 - **Source:** the VegDS public catalogue API.
@@ -45,13 +47,17 @@ Each record is stored with a stable id (`<dataset id>::<suffix>`), so re-running
 - **Link:** the asset's page in the VegDS marketplace.
 
 ### AgrospAI
-- **Source:** the Pontus-X Aquarius search API, shared by several Pontus-X portals.
-- **Particularities:** only assets tagged `agrospai` and not in "purgatory" (withdrawn) are kept. Results are paged with `search_after`.
-- **Link:** the asset's page in the AgrospAI portal.
+- **Source:** the metadata API of AgrospAI's own Ocean Node (`ocean-node.agrospai.udl.cat/api/aquarius/assets/metadata/query`), no login.
+- **Particularities:**
+  - In November 2026 the portal moved from Pontus-X to Ocean Enterprise. It now only accepts asset ids of the form `did:ope:…`, so the old `did:op:…` assets from the Pontus-X Aquarius give "The url is not for a valid DID".
+  - Only datasets tagged `agrospai`, not in "purgatory" (withdrawn) and with an active NFT are kept.
+  - The node ignores paging with `from`, so the whole catalogue is requested at once. The indexer stops with an error if the response fills the page size, because there could be more.
+- **Link:** the asset's page in the AgrospAI portal (`portal.agrospai.udl.cat/asset/did:ope:…`).
 
 ### NEREIDAS
 - **Source:** the public EDC catalogue of NEREIDAS, the marine data space of the University of Murcia.
-- **Particularities:** the link is not dataset-specific yet: every record points to the generic catalogue page (`nereidas.um.es/catalogo`).
+- **Particularities:** the portal has no public page per dataset. The closest one is the provider's public profile, which lists all its datasets.
+- **Link:** the provider's profile (`nereidas.um.es/perfil/<participant id>`).
 
 ### ForestDS
 - **Source:** the ArcGIS Hub DCAT-AP 3.0 feed of the CTFC (Forest Science and Technology Centre of Catalonia).

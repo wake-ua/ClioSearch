@@ -4,7 +4,7 @@ Indexa 13 espacios de datos de forma secuencial:
   1. Heleade      (Federated Catalog)
   2. datos.gob.es (Linked Data API)
   3. VegDS        (API pública)
-  4. AgrospAI     (Aquarius / Pontus-X)
+  4. AgrospAI     (Ocean Node de AgrospAI / Ocean Enterprise)
   5. NEREIDAS     (EDC Catalog API — Espacio de Datos Marinos, UM)
   6. ForestDS     (ArcGIS Hub DCAT-AP 3.0 — CTFC)
   7. EPData       (DCAT-AP/JSON-LD — Europa Press, acceso con Bearer token)
@@ -78,14 +78,23 @@ VEGDS_CATALOG_URL  = "https://api.vegds.celtiberian.es/catalogs"
 VEGDS_PORTAL_BASE  = "https://vegds.celtiberian.es/marketplace"
 VEGDS_EXPECTED_ORIGIN = "VegDS"
 
-AQUARIUS_URL          = "https://aquarius.pontus-x.eu/api/aquarius/assets/query"
+# AgrospAI migró a Ocean Enterprise (nov. 2026): el portal solo acepta DIDs
+# "did:ope:" y lee el catálogo de su propio Ocean Node, no del Aquarius de Pontus-X.
+AGROSPAI_QUERY_URL    = "https://ocean-node.agrospai.udl.cat/api/aquarius/assets/metadata/query"
 AGROSPAI_PORTAL_BASE  = "https://portal.agrospai.udl.cat/asset"
 AGROSPAI_TAG          = "agrospai"
+AGROSPAI_PAGE_SIZE    = 2000   # el nodo ignora "from": se pide todo de una vez
 
 HELEADE_PORTAL_BASE = "https://dataspace.heleade.iuii.ua.es"
+# API pública del portal: da el proveedor real de cada asset ("provider-ebird"...),
+# que el enlace /catalog/<id>?provider=<...> necesita. Con "heleade" la página falla.
+HELEADE_PORTAL_ASSETS_API = f"{HELEADE_PORTAL_BASE}/api/catalog/assets"
 
 NEREIDAS_CATALOG_URL  = "https://nereidas.um.es/api/v1/edc/public/catalog"
 NEREIDAS_PORTAL_BASE  = "https://nereidas.um.es/catalogo"
+# El portal no tiene página pública por dataset. La más cercana es el perfil
+# público del proveedor, que lista sus datasets: /perfil/<participant_id>.
+NEREIDAS_PROFILE_BASE = "https://nereidas.um.es/perfil"
 
 FORESTDS_DCAT_URL    = "https://forestds-ctfc.hub.arcgis.com/api/feed/dcat-ap/3.0.0.json"
 FORESTDS_ITEMS_URL   = "https://www.arcgis.com/sharing/rest/content/items/{item_id}"
@@ -455,19 +464,49 @@ def fetch_heleade_catalog(fc_query_url: str, limit: int) -> Any:
     return r.json()
 
 
-def iter_heleade_datasets(catalog_obj):
+HELEADE_PARTICIPANT_KEYS = ("dspace:participantId", "participantId", "edc:participantId")
+
+
+def iter_heleade_datasets(catalog_obj, participant: str = None):
+    """
+    Recorre la respuesta del Federated Catalog y devuelve (dataset, participantId).
+    El participantId del proveedor está en el bloque del catálogo, no en cada
+    dataset, así que se hereda del catálogo que lo contiene.
+    """
     if isinstance(catalog_obj, list):
         for block in catalog_obj:
-            yield from iter_heleade_datasets(block)
+            yield from iter_heleade_datasets(block, participant)
         return
     if not isinstance(catalog_obj, dict):
         return
+    for key in HELEADE_PARTICIPANT_KEYS:
+        if catalog_obj.get(key):
+            participant = extract_text(catalog_obj[key])
+            break
     ds = catalog_obj.get("dcat:dataset")
-    if isinstance(ds, list):
-        for it in ds:
-            yield it
-    elif isinstance(ds, dict):
-        yield ds
+    for it in (ds if isinstance(ds, list) else [ds] if isinstance(ds, dict) else []):
+        yield it, participant
+    sub = catalog_obj.get("dcat:catalog")
+    if sub:
+        yield from iter_heleade_datasets(sub, participant)
+
+
+def fetch_heleade_portal_providers() -> Dict[str, str]:
+    """asset_id -> proveedor según el portal de Heleade (vacío si el portal falla)."""
+    try:
+        r = requests.post(
+            HELEADE_PORTAL_ASSETS_API,
+            json={"offset": 0, "limit": 5000, "provider_list": [], "keyword_list": []},
+            timeout=60,
+            verify=REQ_VERIFY,
+        )
+        r.raise_for_status()
+        assets = r.json().get("assets") or []
+        return {a["id"]: a["id_provider_connection"] for a in assets
+                if a.get("id") and a.get("id_provider_connection")}
+    except Exception as e:
+        print(f"[Heleade] AVISO: no se pudo leer el portal para los proveedores: {e}")
+        return {}
 
 
 def indexar_heleade(model, qdrant_url: str, qdrant_api_key: str, fc_query_url: str, limit: int) -> Tuple[int, int]:
@@ -475,7 +514,10 @@ def indexar_heleade(model, qdrant_url: str, qdrant_api_key: str, fc_query_url: s
     PARTICIPANT_ID = "heleade"
 
     catalog = fetch_heleade_catalog(fc_query_url, limit)
-    items = list(iter_heleade_datasets(catalog))
+    pares = list(iter_heleade_datasets(catalog))
+    items = [it for it, _ in pares]
+    participante_catalogo = {id(it): p for it, p in pares}
+    proveedores_portal = fetch_heleade_portal_providers()
     total_recibidos = len(items)
     print(f"[Heleade] Assets recibidos: {total_recibidos}")
 
@@ -487,7 +529,10 @@ def indexar_heleade(model, qdrant_url: str, qdrant_api_key: str, fc_query_url: s
             continue
 
         asset_id    = item.get("@id") or item.get("id")
-        participant = item.get("dspace:participantId", PARTICIPANT_ID)
+        participant = (proveedores_portal.get(asset_id)
+                       or item.get("dspace:participantId")
+                       or participante_catalogo.get(id(item))
+                       or PARTICIPANT_ID)
         uid         = f"{asset_id}::{participant}"
 
         title = clip_for_model(normalizar_texto(extraer_texto_multilingue(
@@ -506,6 +551,8 @@ def indexar_heleade(model, qdrant_url: str, qdrant_api_key: str, fc_query_url: s
 
         resource_paths = (
             f"{HELEADE_PORTAL_BASE}/catalog/{asset_id}?provider={participant}"
+            if participant != PARTICIPANT_ID
+            else f"{HELEADE_PORTAL_BASE}/catalog"   # sin proveedor la ficha no carga
         )
 
         extras_titles[uid] = {
@@ -533,7 +580,8 @@ def indexar_heleade(model, qdrant_url: str, qdrant_api_key: str, fc_query_url: s
         }
         extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
 
-    print(f"[Heleade] Datasets válidos: {len(ids)}")
+    sin_proveedor = sum(1 for u in ids if u.endswith(f"::{PARTICIPANT_ID}"))
+    print(f"[Heleade] Datasets válidos: {len(ids)} (sin proveedor conocido: {sin_proveedor})")
     indexar_en_qdrant(model, ids, titulos, descripciones, extras_titles, extras_desc, qdrant_url, qdrant_api_key)
 
     return total_recibidos, len(ids)
@@ -731,61 +779,70 @@ def indexar_vegds(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, int
 # ── INDEXADOR 4: AGROSPAI ─────────────────────────────────────
 # ================================================================
 def fetch_agrospai_catalog() -> List[Dict]:
-    print("[AgrospAI] Solicitando catálogo desde Aquarius...")
-    all_hits = []
-    search_after = None
-    page = 0
+    """
+    Datasets de AgrospAI en su Ocean Node (DDO v5, ids "did:ope:").
+    Devuelve los DDO tal cual. Los campos útiles están en credentialSubject.
+    """
+    print("[AgrospAI] Solicitando catálogo al Ocean Node de AgrospAI...")
+    body = {
+        "size": AGROSPAI_PAGE_SIZE,
+        "query": {
+            "bool": {
+                "must": [
+                    {"term": {"credentialSubject.metadata.type": "dataset"}},
+                    {"term": {"credentialSubject.metadata.tags": AGROSPAI_TAG}},
+                ],
+                "filter": [{"term": {"indexedMetadata.purgatory.state": False}}],
+            }
+        },
+    }
+    r = requests.post(AGROSPAI_QUERY_URL, json=body, verify=REQ_VERIFY, timeout=60)
+    r.raise_for_status()
+    data = r.json()
+    ddos = data[0].get("results", []) if isinstance(data, list) and data else []
 
-    while True:
-        body = {
-            "track_total_hits": True,
-            "size": 15,
-            "sort": [{"nft.created": "desc"}],
-            "query": {
-                "bool": {
-                    "must": [
-                        {"term": {"metadata.type": "dataset"}},
-                        {"term": {"metadata.tags": AGROSPAI_TAG}},
-                    ],
-                    "filter": [{"term": {"purgatory.state": False}}],
-                }
-            },
-        }
-        if search_after is not None:
-            body["search_after"] = [search_after]
+    if len(ddos) >= AGROSPAI_PAGE_SIZE:
+        raise RuntimeError(
+            f"[AgrospAI] El nodo devolvió {len(ddos)} assets (= AGROSPAI_PAGE_SIZE). "
+            "Puede haber más: sube AGROSPAI_PAGE_SIZE."
+        )
 
-        r = requests.post(AQUARIUS_URL, json=body, verify=REQ_VERIFY, timeout=30)
-        r.raise_for_status()
+    validos = []
+    for d in ddos:
+        did = d.get("id") or ""
+        nft_state = (d.get("indexedMetadata") or {}).get("nft", {}).get("state", 0)
+        if not did.startswith("did:ope:") or nft_state != 0:
+            continue   # formato antiguo o NFT desactivado: el portal no lo muestra
+        validos.append(d)
 
-        hits = r.json().get("hits", {}).get("hits", [])
-        if not hits:
-            break
-
-        page += 1
-        print(f"[AgrospAI] Página {page}: {len(hits)} datasets")
-        all_hits.extend(hits)
-        search_after = hits[-1]["_source"]["nft"]["created"]
-        time.sleep(0.2)
-
-    print(f"[AgrospAI] TOTAL datasets obtenidos: {len(all_hits)}")
-    return all_hits
+    print(f"[AgrospAI] TOTAL datasets obtenidos: {len(validos)} (de {len(ddos)})")
+    return validos
 
 
-def agrospai_to_dcat(item: Dict, participant_id: str, data_space: str) -> Dict:
-    src  = item["_source"]
-    meta = src.get("metadata", {})
+def _ocean_text(x: Any) -> str:
+    """En DDO v5 los textos pueden venir como {"@value": ..., "@language": ...}."""
+    if isinstance(x, dict):
+        return str(x.get("@value") or x.get("value") or "").strip()
+    return extract_text(x)
+
+
+def agrospai_to_dcat(ddo: Dict, participant_id: str, data_space: str) -> Dict:
+    meta = (ddo.get("credentialSubject") or {}).get("metadata") or {}
+    lic = meta.get("license")
+    if isinstance(lic, dict):
+        lic = lic.get("name")
     return {
-        "@id": src.get("id"),
+        "@id": ddo.get("id"),
         "@type": "dcat:Dataset",
         "dspace:participantId": participant_id,
         "dataSpace": data_space,
         "dct:title": meta.get("name"),
-        "dct:description": meta.get("description"),
+        "dct:description": _ocean_text(meta.get("description")),
         "dct:issued": meta.get("created"),
         "dct:modified": meta.get("updated"),
         "dct:accrualPeriodicity": None,
         "dct:temporal": None,
-        "dct:accessRights": meta.get("license"),
+        "dct:accessRights": lic,
         "dcat:keyword": meta.get("tags", []),
     }
 
@@ -987,7 +1044,9 @@ def indexar_nereidas(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, 
             "spatial":             item.get("dct:spatial"),
             "access_rights":       item.get("dct:accessRights"),
             "sample_asset_id":     None,
-            "resource_paths":      NEREIDAS_PORTAL_BASE,
+            "resource_paths":      (f"{NEREIDAS_PROFILE_BASE}/{participant}"
+                                    if str(participant).startswith("did:")
+                                    else NEREIDAS_PORTAL_BASE),
         }
         extras_desc[uid] = {"dataset_uid": uid, "data_space": DATA_SPACE}
 
