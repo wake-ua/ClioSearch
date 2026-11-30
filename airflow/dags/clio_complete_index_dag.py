@@ -71,7 +71,7 @@ DATOS_GOB_PORTAL_BASE = "https://datos.gob.es/es/catalogo"
 DATASETS_DATOS_GOB    = [
     "e05068001-datos-diarios-de-calidad-del-aire",
     "e05068001-datos-horarios-de-calidad-del-aire",
-    "e05068001-emisiones-nacionales-de-gases-de-efecto-invernadero-gei-serie-1990-2023",
+    "e05068001-emisiones-nacionales-de-gases-de-efecto-invernadero-gei-serie-1990-2024",
 ]
 
 VEGDS_CATALOG_URL  = "https://api.vegds.celtiberian.es/catalogs"
@@ -627,7 +627,13 @@ def indexar_datosgob(model, qdrant_url: str, qdrant_api_key: str) -> Tuple[int, 
     raw_items = []
     for ds_id in DATASETS_DATOS_GOB:
         print(f"[datos.gob.es] Solicitando dataset {ds_id}")
-        raw_items.append(fetch_datos_gob_dataset(ds_id))
+        try:
+            raw_items.append(fetch_datos_gob_dataset(ds_id))
+        except Exception as e:
+            # Un dataset renombrado/retirado no debe tumbar todo el espacio
+            print(f"[datos.gob.es] ⚠ Se omite {ds_id}: {e}")
+    if not raw_items:
+        raise RuntimeError("[datos.gob.es] No se pudo obtener ningún dataset")
 
     items = [datos_gob_to_dcat(it, PARTICIPANT_ID, DATA_SPACE) for it in raw_items]
     total_recibidos = len(items)
