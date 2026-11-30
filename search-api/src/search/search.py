@@ -2,6 +2,7 @@
 import pickle
 import re
 import time
+import unicodedata
 
 from sentence_transformers import SentenceTransformer
 
@@ -18,6 +19,7 @@ from search.config import (
     MIN_QUERY_TOKENS_FOR_OVERLAP,
     MIN_QUERY_TERM_OVERLAP,
     MIN_QUERY_TOKEN_LENGTH,
+    LEXICAL_BYPASS_SCORE_RATIO,
     INTENT_MAX_KEYWORDS,
     TOP_N,
     K_MAX,
@@ -74,6 +76,7 @@ class SearchEngine:
         self.min_query_tokens_for_overlap = MIN_QUERY_TOKENS_FOR_OVERLAP
         self.min_query_term_overlap = MIN_QUERY_TERM_OVERLAP
         self.min_query_token_length = MIN_QUERY_TOKEN_LENGTH
+        self.lexical_bypass_score_ratio = LEXICAL_BYPASS_SCORE_RATIO
         self.intent_max_keywords = INTENT_MAX_KEYWORDS
         self.top_n = TOP_N
         self.k = K_MAX
@@ -94,7 +97,11 @@ class SearchEngine:
 
     # ==========================================================================================================================
     def _extract_tokens(self, text):
-        tokens = re.findall(r"[a-z0-9]{2,}", (text or "").lower())
+        # Quitar tildes/diéresis/ñ antes de tokenizar: si no, "cáncer" -> "ncer"
+        # y "población" -> "poblaci", y nunca coinciden con nada.
+        text = unicodedata.normalize("NFKD", (text or "").lower())
+        text = "".join(c for c in text if not unicodedata.combining(c))
+        tokens = re.findall(r"[a-z0-9]{2,}", text)
         return {
             tok for tok in tokens
             if len(tok) >= self.min_query_token_length and tok not in self.stopwords
@@ -106,8 +113,18 @@ class SearchEngine:
         if len(query_tokens) < self.min_query_tokens_for_overlap:
             return hits
 
+        # Filtro híbrido: un hit sin palabras en común se conserva igualmente si su
+        # score está muy cerca del mejor (p.ej. "olive oil production" -> "aceite de
+        # oliva"). Sin esto, el filtro léxico elimina todas las coincidencias entre idiomas.
+        ratio = getattr(self, "lexical_bypass_score_ratio", 0.0)
+        top_score = max((float(h.get("score", 0.0)) for h in hits), default=0.0)
+        bypass_score = top_score * ratio if ratio > 0 else float("inf")
+
         kept = []
         for hit in hits:
+            if float(hit.get("score", 0.0)) >= bypass_score:
+                kept.append(hit)
+                continue
             text = " ".join([
                 str(hit.get("title", "")),
                 str(hit.get("description", "")),

@@ -88,8 +88,18 @@ FLAG_NO_RESULTADOS_GENERATIVO = getenv_bool("FLAG_NO_RESULTADOS_GENERATIVO", def
 # Activar prompt E5 para embeddings (si aplica)
 USE_E5_PROMPT = getenv_bool("USE_E5_PROMPT", default=False)
 
-# Usar prompt explícito en la generación de embeddings
-USAR_PROMPT_EMBEDDING = getenv_bool("USAR_PROMPT_EMBEDDING", default=False)
+# Usar prompt de instrucción en el embedding de la QUERY (no en los documentos).
+# harrier-oss-v1 está entrenado así: sin instrucción la calidad cae mucho
+# (todas las similitudes se apelotonan en ~0.6 y el ranking es casi aleatorio).
+USAR_PROMPT_EMBEDDING_DEFAULT = True
+USAR_PROMPT_EMBEDDING = getenv_bool("USAR_PROMPT_EMBEDDING", default=USAR_PROMPT_EMBEDDING_DEFAULT)
+
+# Instrucción para la query. Por defecto, la oficial "web_search_query" del modelo
+# (en pruebas con el índice de CLIO dio mejor ranking que una instrucción propia).
+QUERY_PROMPT = os.getenv(
+    "QUERY_PROMPT",
+    "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ",
+)
 
 # Convertir modelo a float16
 MODEL_TO_16 = getenv_bool("MODEL_TO_16", default=True)
@@ -128,6 +138,10 @@ MIN_QUERY_TOKENS_FOR_OVERLAP = int(os.getenv("MIN_QUERY_TOKENS_FOR_OVERLAP", "2"
 MIN_QUERY_TERM_OVERLAP = int(os.getenv("MIN_QUERY_TERM_OVERLAP", "1"))
 # Longitud mínima de token para filtro léxico
 MIN_QUERY_TOKEN_LENGTH = int(os.getenv("MIN_QUERY_TOKEN_LENGTH", "3"))
+# Filtro léxico híbrido: un hit sin palabras en común con la query se conserva si su
+# score >= ratio * score del mejor hit (rescata coincidencias entre idiomas).
+# 0 desactiva el rescate (filtro léxico puro). 0.95 calibrado con el índice de CLIO.
+LEXICAL_BYPASS_SCORE_RATIO = float(os.getenv("LEXICAL_BYPASS_SCORE_RATIO", "0.95"))
 # Número máximo de subconsultas generativas de intención a evaluar
 INTENT_MAX_KEYWORDS = int(os.getenv("INTENT_MAX_KEYWORDS", "3"))
 

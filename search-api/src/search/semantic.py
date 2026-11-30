@@ -11,7 +11,7 @@ from sklearn.cluster import DBSCAN, OPTICS
 
 # Importación de componentes del buscador (rutas corregidas)
 from search.utils import normalizar_texto, traducir_fecha_es
-from search.config import USE_E5_PROMPT, USAR_PROMPT_EMBEDDING, MODEL_TO_16
+from search.config import USE_E5_PROMPT, USAR_PROMPT_EMBEDDING, QUERY_PROMPT, MODEL_TO_16
 
 # ============================================================================================================================== #
 os.environ["TOKENIZERS_PARALLELISM"] = "true"  # Activar paralelismo
@@ -84,8 +84,7 @@ class SemanticEngine:
             text = f"query: {text}"
 
         if USAR_PROMPT_EMBEDDING:
-            task = "Given a user query about open data, retrieve relevant entries that best match the information need."
-            text = f"Instruct: {task}\nQuery: {text}"
+            text = f"{QUERY_PROMPT}{text}"
 
         return self.model.encode(text, normalize_embeddings=True)
 
