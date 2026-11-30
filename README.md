@@ -130,6 +130,10 @@ This project is distributed under the MIT License.
 
 This research project is supported by:
 
+<p align="center">
+  <img src="front-clio/src/assets/banner-nextgeneration.png" alt="Financiado por la Unión Europea - NextGenerationEU" width="700" />
+</p>
+
 
 - Project: Descubrimiento de datos basado en CatáLogos Inteligentes para espacios de datOs (CLIO)
 - Funding organization/institution: Ministerio para la Transformación Digital y de la Función Pública.
