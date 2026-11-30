@@ -3,6 +3,7 @@ docker run -d -p 6333:6333 \
   -p 6334:6334 \
   -p 6335:6335 \
   --name "qdrant" \
+  -e QDRANT__SERVICE__API_KEY="${QDRANT_API_KEY:?Define QDRANT_API_KEY}" \
   -v $(pwd)/qstorage:/qdrant/storage \
   -v $(pwd)/custom_config.yaml:/qdrant/production.yaml \
   -v $(pwd)/tls:/qdrant/tls \

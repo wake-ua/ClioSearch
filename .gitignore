@@ -1,0 +1,10 @@
+# Secretos y claves privadas
+.env
+*.env
+*-key.pem
+key.pem
+*.key
+*.p12
+
+# Datos con contactos personales
+indexer/src/data spaces map/espacios_elegibles_con_email.csv

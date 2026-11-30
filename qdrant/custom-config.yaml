@@ -13,7 +13,7 @@ cluster:
     tick_period_ms: 100
 
 service:
-  api_key: "<QDRANT_API_KEY>"
+  # api_key: se define con la variable de entorno QDRANT__SERVICE__API_KEY
   enable_tls: true
   verify_https_client_certificate: false
 

@@ -60,19 +60,19 @@ https://IP-MAQUINA:6333/dashboard
 Cluster status can be checked using:
 
 ```
-curl -k https://IP-MAQUINA:6333/cluster -H "api-key: <QDRANT_API_KEY>"
+curl -k https://IP-MAQUINA:6333/cluster -H "api-key: $QDRANT_API_KEY"
 ```
 
 Metrics:
 
 ```
-curl -k "https://IP-MAQUINA:6333/metrics" -H "Authorization: Bearer <QDRANT_API_KEY>"
+curl -k "https://IP-MAQUINA:6333/metrics" -H "Authorization: Bearer $QDRANT_API_KEY"
 ```
 
 Memory usage and access metrics for each node:
 
 ```
-curl -k https://IP-MAQUINA:6333/cluster -H "api-key: <QDRANT_API_KEY>"
+curl -k https://IP-MAQUINA:6333/cluster -H "api-key: $QDRANT_API_KEY"
 ```
 
 ## 🌟 Load Balancing  
@@ -111,7 +111,7 @@ sudo nginx -t && sudo systemctl reload nginx
 6. After configuration, access Qdrant through port **8443** instead of **6333**:
 
 ```
-curl -k https://10.58.167.110:8443/dashboard -H "api-key: <QDRANT_API_KEY>"
+curl -k https://IP-MAQUINA:8443/dashboard -H "api-key: $QDRANT_API_KEY"
 ```
 
 7. Load balancing logs can be checked to verify request distribution:

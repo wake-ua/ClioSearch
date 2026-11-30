@@ -30,11 +30,8 @@ SMTP_PASS   = ""                 # Tu contraseña
 FROM_EMAIL  = SMTP_USER          # Remitente (normalmente igual al usuario SMTP)
 FROM_NAME   = "Proyecto CLIO - Universidad de Alicante"
 
-CC_EMAILS   = [
-    "***REMOVED***",
-    "***REMOVED***",
-    "***REMOVED***",
-]
+# Direcciones en copia, separadas por comas (variable de entorno CLIO_CC_EMAILS)
+CC_EMAILS   = [e.strip() for e in os.getenv("CLIO_CC_EMAILS", "").split(",") if e.strip()]
 
 # ─────────────────────────────────────────────
 #  PARÁMETROS DE ENVÍO
