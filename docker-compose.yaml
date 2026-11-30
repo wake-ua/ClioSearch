@@ -6,7 +6,7 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "81:81"   # admin panel
+      - "127.0.0.1:81:81"   # admin panel (solo local; acceso: ssh -L 8181:localhost:81 Clio)
     volumes:
       - npm_data:/data
       - npm_letsencrypt:/etc/letsencrypt
