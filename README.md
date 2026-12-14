@@ -139,7 +139,7 @@ This research project is supported by:
 - Funding organization/institution: Ministerio para la Transformación Digital y de la Función Pública.
 - Program or grant: Convocatoria 2024 para la concesión de ayudas, en el ámbito de la digitalización, para la transformación digital de los sectores productivos estratégicos mediante el desarrollo de productos y servicios tecnológicos para espacios de datos.
 - Project code / reference: TSI-100130-2024-69.
-- Duration: 01/11/2024 – 31/08/2026
+- Duration: 01/04/2025 – 31/08/2026
 
 # Contact
 
